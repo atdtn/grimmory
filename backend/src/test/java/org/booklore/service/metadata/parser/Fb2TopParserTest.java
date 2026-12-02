@@ -91,6 +91,80 @@ class Fb2TopParserTest {
     }
 
     @Test
+    void fetchMetadata_retriesWithTitleAfterSeriesPrefix() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of(
+                searchUrl("Память пепла"), searchPage(
+                        card("pamyat-pepla-101", "Память пепла", "Тереза Тур"),
+                        card("tom-3-pamyat-pepla-102", "Том 3. Память пепла", "Тереза Тур"),
+                        card("pamyat-pepla-103", "Память пепла", "Иван Петров"))));
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder().title("Империя Тигвердов. Память пепла").author("Тереза Тур").build());
+
+        assertThat(results).extracting(BookMetadata::getFb2TopId).containsExactly("pamyat-pepla-101");
+    }
+
+    @Test
+    void fetchMetadata_ignoresSelfPublishedMarkerAndSeriesPosition() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of(
+                searchUrl("Невеста идет в наследство"), searchPage(
+                        card("nevesta-idet-v-nasledstvo-201", "2,5. Невеста идет в наследство", "Надежда Мамаева"))));
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder()
+                        .title("Невеста идет в наследство (СИ)")
+                        .author("Надежда Николаевна Мамаева")
+                        .build());
+
+        assertThat(results).extracting(BookMetadata::getFb2TopId).containsExactly("nevesta-idet-v-nasledstvo-201");
+    }
+
+    @Test
+    void fetchMetadata_dropsCardWhoseDetailPageIsAnotherEdition() throws Exception {
+        mockSettings(true);
+        String omnibus = detailMasterHtml.replace("Мастер и Маргарита", "Единственный дракон. Книги 1 и 2")
+                .replace("Михаил Афанасьевич Булгаков", "Наталья Александровна Сапункова");
+        mockHttp(Map.of(
+                searchUrl("Нечаянные крылья"), searchPage(
+                        card("nechayannye-krylyya-576744", "Нечаянные крылья", "Наталья Сапункова")),
+                "https://fb2.top/nechayannye-krylyya-576744", omnibus));
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder()
+                        .title("Единственный дракон. Нечаянные крылья")
+                        .author("Наталья Александровна Сапункова")
+                        .build());
+
+        assertThat(results).isEmpty();
+    }
+
+    private static String searchUrl(String query) {
+        return "https://fb2.top/search?text="
+                + java.net.URLEncoder.encode(query, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static String searchPage(String... cards) {
+        return "<!doctype html><html><body><div class=\"row\">" + String.join("", cards) + "</div></body></html>";
+    }
+
+    private static String card(String id, String title, String author) {
+        return """
+                <div class="p-1 col"><div class="book-card">
+                  <div class="poster-box"><a href="/%1$s"><img class="img-fluid lazyload" data-src="/img/noposter.jpg"></a></div>
+                  <div class="body-box">
+                    <div class="card-title"><a href="/%1$s">%2$s</a></div>
+                    <div class="authors-box">%3$s</div>
+                  </div>
+                </div></div>
+                """.formatted(id, title, author);
+    }
+
+    @Test
     void fetchMetadata_parsesCardsFiltersNoiseAndHydratesTopResults() throws Exception {
         mockSettings(true);
         mockHttp(Map.of(

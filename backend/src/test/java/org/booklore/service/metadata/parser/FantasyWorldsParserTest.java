@@ -105,6 +105,31 @@ class FantasyWorldsParserTest {
     }
 
     @Test
+    void fetchMetadata_retriesWithTitleAfterSeriesPrefix() throws Exception {
+        mockSettings(true);
+        String empty = "{\"books\":[],\"authors\":[],\"keywords\":[]}";
+        String found = """
+                {"books":[{"id":"22771","title":"Беда не приходит одна",
+                  "author_name":"Наталья","author_surname":"Косухина",
+                  "year":"2015","ratio":"9/10","genre":"1","lang_code":"ru","book_ext":"jpg"},
+                 {"id":"22772","title":"Беда не приходит одна",
+                  "author_name":"Иван","author_surname":"Петров",
+                  "year":"2019","ratio":"9/10","genre":"1","lang_code":"ru","book_ext":"jpg"}],
+                 "authors":[],"keywords":[]}
+                """;
+        mockSearchQueries(Map.of("q=Беда не приходит одна", found), empty);
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder()
+                        .title("Другой мир. Беда не приходит одна")
+                        .author("Наталья Косухина")
+                        .build());
+
+        assertThat(results).extracting(BookMetadata::getFantasyWorldsId).containsExactly("22771");
+    }
+
+    @Test
     void fetchMetadata_findsBookByTitleWhenAuthorHasPatronymicAndIsbnIsNormalized() throws Exception {
         mockSettings(true);
         String empty = "{\"books\":[],\"authors\":[],\"keywords\":[]}";

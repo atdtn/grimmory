@@ -144,12 +144,13 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
 
     private List<String> buildSearchQueries(String title, String author, String isbn) {
         Set<String> queries = new LinkedHashSet<>();
-        if (title != null && author != null) {
-            queries.add(title + " " + author);
+        // Every request costs ten seconds here, so only the cleaned title is
+        // combined with the author; shorter title forms are tried alone.
+        List<String> titleVariants = MetadataSearchUtils.titleSearchVariants(title);
+        if (!titleVariants.isEmpty() && author != null) {
+            queries.add(titleVariants.getFirst() + " " + author);
         }
-        if (title != null) {
-            queries.add(title);
-        }
+        queries.addAll(titleVariants);
         if (author != null && title == null) {
             queries.addAll(MetadataSearchUtils.authorVariants(author));
         }
@@ -227,7 +228,7 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             }
         }
         if (title != null) {
-            return MetadataSearchUtils.matchesText(metadata.getTitle(), title)
+            return MetadataSearchUtils.titleMatches(metadata.getTitle(), title, true)
                     && (author == null || authorMatches(metadata, author));
         }
         if (author != null) {

@@ -45,7 +45,8 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
 
     private static final String API_BASE = "https://api.litres.ru/foundation/api";
     private static final String SITE_BASE = "https://www.litres.ru";
-    private static final String CDN_BASE = "https://cdn2.litres.ru";
+    private static final String CDN_BASE = "https://cdn.litres.ru";
+    private static final Pattern LEGACY_CDN_HOST_PATTERN = Pattern.compile("^https?://cdn\\d+\\.litres\\.ru");
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -107,13 +108,16 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
         }
 
         if (results.isEmpty() && title != null) {
-            List<String> titleQueries = new ArrayList<>();
-            if (author != null) {
-                titleQueries.add(title + " " + author);
+            // The cleaned title is tried with and without the author; shorter
+            // forms (without volume number or series prefix) only alone.
+            List<String> titleVariants = MetadataSearchUtils.titleSearchVariants(title);
+            Set<String> titleQueries = new LinkedHashSet<>();
+            if (!titleVariants.isEmpty() && author != null) {
+                titleQueries.add(titleVariants.getFirst() + " " + author);
             }
-            titleQueries.add(title);
+            titleQueries.addAll(titleVariants);
             for (String titleQuery : titleQueries) {
-                List<JsonNode> searchResults = search(titleQuery);
+                List<JsonNode> searchResults = withTitleLike(search(titleQuery), title);
                 if (!searchResults.isEmpty()) {
                     results = filterRelevant(hydrate(searchResults, null), title, author);
                     if (!results.isEmpty()) {
@@ -146,10 +150,24 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
         return results;
     }
 
+    /**
+     * Drops search hits whose title already rules them out, so that details
+     * (one request per book) are fetched only for plausible matches. Hits
+     * without a title are kept and checked after hydration.
+     */
+    private List<JsonNode> withTitleLike(List<JsonNode> searchResults, String title) {
+        return searchResults.stream()
+                .filter(instance -> {
+                    String candidate = text(instance, "title");
+                    return candidate == null || MetadataSearchUtils.titleMatches(candidate, title, true);
+                })
+                .toList();
+    }
+
     private List<BookMetadata> filterRelevant(List<BookMetadata> results, String title, String author) {
         if (title != null) {
             return results.stream()
-                    .filter(metadata -> MetadataSearchUtils.matchesText(metadata.getTitle(), title))
+                    .filter(metadata -> MetadataSearchUtils.titleMatches(metadata.getTitle(), title, true))
                     .filter(metadata -> author == null || authorMatches(metadata, author))
                     .limit(MAX_RESULTS)
                     .toList();
@@ -374,7 +392,11 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
 
     private String coverUrl(String id, String coverPath) {
         if (coverPath != null) {
-            return coverPath.startsWith("http") ? coverPath : CDN_BASE + coverPath;
+            if (!coverPath.startsWith("http")) {
+                return CDN_BASE + (coverPath.startsWith("/") ? "" : "/") + coverPath;
+            }
+            // Numbered CDN hosts (cdn1/cdn2/...) reject TLS handshakes; the same paths work on cdn.litres.ru.
+            return LEGACY_CDN_HOST_PATTERN.matcher(coverPath).replaceFirst(CDN_BASE);
         }
         return id != null ? CDN_BASE + "/pub/c/cover/" + id + ".jpg" : null;
     }

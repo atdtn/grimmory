@@ -251,6 +251,151 @@ class LabirintParserTest {
     }
 
     @Test
+    void fetchMetadata_findsOutOfStockBookThroughAuthorCatalog() throws Exception {
+        mockSettings(true);
+        List<String> urls = mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Проникновение").build(),
+                FetchMetadataRequest.builder().title("Проникновение").author("Марина Суржевская").build());
+
+        assertThat(results).isNotEmpty();
+        BookMetadata first = results.getFirst();
+        assertThat(first.getLabirintId()).isEqualTo("675362");
+        assertThat(first.getTitle()).isEqualTo("Проникновение");
+        assertThat(first.getAuthors()).containsExactly("Марина Суржевская");
+        assertThat(first.getPublisher()).isEqualTo("АСТ");
+        assertThat(first.getSeriesName()).isEqualTo("Звезды романтического фэнтези");
+        assertThat(first.getThumbnailUrl()).contains("/books/675362/cover.jpg");
+        assertThat(first.getExternalUrl()).isEqualTo("https://www.labirint.ru/books/675362/");
+        assertThat(urls).anyMatch(url -> url.contains("stype=1"));
+        assertThat(urls).anyMatch(url -> url.startsWith("https://www.labirint.ru/authors/175647/"));
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogMatchesSeriesPrefixedTitle() throws Exception {
+        mockSettings(true);
+        mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Сердце Оххарона").build(),
+                FetchMetadataRequest.builder().title("Сердце Оххарона").author("Марина Суржевская").build());
+
+        assertThat(results).extracting(BookMetadata::getLabirintId).containsExactly("964695");
+        assertThat(results.getFirst().getTitle()).isEqualTo("Отражение не меня. Сердце Оххарона");
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogIgnoresSelfPublishedMarkerInTitle() throws Exception {
+        mockSettings(true);
+        mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Проникновение (СИ)").build(),
+                FetchMetadataRequest.builder().title("Проникновение (СИ)").author("Марина Суржевская").build());
+
+        assertThat(results).extracting(BookMetadata::getLabirintId).containsExactly("675362");
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogRetriesWithoutPatronymic() throws Exception {
+        mockSettings(true);
+        List<String> urls = mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Проникновение").build(),
+                FetchMetadataRequest.builder().title("Проникновение")
+                        .author("Марина Александровна Суржевская").build());
+
+        assertThat(results).extracting(BookMetadata::getLabirintId).containsExactly("675362");
+        assertThat(urls).anyMatch(url -> java.net.URLDecoder.decode(url, StandardCharsets.UTF_8)
+                .contains("Марина Александровна Суржевская"));
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogDoesNotReturnAuthorsOtherBooks() throws Exception {
+        mockSettings(true);
+        mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Книга, которой нет").build(),
+                FetchMetadataRequest.builder().title("Книга, которой нет").author("Марина Суржевская").build());
+
+        assertThat(results).isEmpty();
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogIgnoresProfilesWithAnotherSurname() throws Exception {
+        mockSettings(true);
+        // The author tab answers the "Ефиминюк" query with the Суржевская profile.
+        List<String> urls = mockAuthorCatalog("Марина Ефиминюк");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Проникновение").build(),
+                FetchMetadataRequest.builder().title("Проникновение").author("Марина Ефиминюк").build());
+
+        assertThat(results).isEmpty();
+        assertThat(urls).noneMatch(url -> url.contains("/authors/"));
+    }
+
+    @Test
+    void fetchMetadata_authorCatalogAcceptsExactTitleWhenIsbnEditionIsMissing() throws Exception {
+        mockSettings(true);
+        mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Проникновение").build(),
+                FetchMetadataRequest.builder().title("Проникновение").author("Марина Суржевская")
+                        .isbn("9785040000006").build());
+
+        assertThat(results).extracting(BookMetadata::getLabirintId).containsExactly("675362");
+    }
+
+    @Test
+    void fetchMetadata_isbnWithAuthorCatalogRejectsSeriesPrefixedTitle() throws Exception {
+        mockSettings(true);
+        mockAuthorCatalog("Марина Суржевская");
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Сердце Оххарона").build(),
+                FetchMetadataRequest.builder().title("Сердце Оххарона").author("Марина Суржевская")
+                        .isbn("9785040000006").build());
+
+        assertThat(results).isEmpty();
+    }
+
+    /**
+     * Product search returns nothing useful (as Labirint does for out-of-stock
+     * books), the author tab returns one profile when the decoded URL contains
+     * {@code authorQuery}, the author page lists the recorded cards, and detail
+     * pages are missing so the card data is returned as-is.
+     */
+    private List<String> mockAuthorCatalog(String authorQuery) throws Exception {
+        String authorSearch = readFixture("author-search-surzhevskaya.html");
+        String authorPage = readFixture("author-page-surzhevskaya.html");
+        List<String> urls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    String url = request.uri().toString();
+                    urls.add(url);
+                    String decoded = java.net.URLDecoder.decode(url, StandardCharsets.UTF_8);
+                    if (url.contains("/search/") && url.contains("stype=1")) {
+                        boolean known = authorQuery != null && decoded.contains("/search/" + authorQuery + "/");
+                        return response(200, known ? authorSearch : "<html><body></body></html>", Map.of());
+                    }
+                    if (url.contains("/search/")) {
+                        return response(200, "<html><body></body></html>", Map.of());
+                    }
+                    if (url.startsWith("https://www.labirint.ru/authors/175647/")) {
+                        return response(200, authorPage, Map.of());
+                    }
+                    return response(404, "", Map.of());
+                });
+        return urls;
+    }
+
+    @Test
     void metadataProviderSerializesAsFrontendId() {
         assertThat(new tools.jackson.databind.ObjectMapper()
                 .writeValueAsString(MetadataProvider.LABIRINT))
