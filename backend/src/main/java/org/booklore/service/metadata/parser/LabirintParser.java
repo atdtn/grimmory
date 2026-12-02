@@ -55,6 +55,12 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
     private static final int MAX_HYDRATED_RESULTS = 3;
     private static final long DEFAULT_REQUEST_INTERVAL_MS = 1_000L;
     private static final long MAX_RETRY_DELAY_MS = 30_000L;
+    private static final int MAX_AUTHOR_PROFILES = 2;
+    private static final int MAX_AUTHOR_PAGES = 5;
+    private static final int TITLE_EXACT = 2;
+    private static final int TITLE_LAST_SEGMENT = 1;
+    private static final Pattern AUTHOR_HREF_PATTERN = Pattern.compile("/authors/(\\d+)/?");
+    private static final Pattern TITLE_SEGMENT_SEPARATOR = Pattern.compile("\\s*[.:]\\s+");
     private static final Pattern NUMERIC_ID_PATTERN = Pattern.compile("\\d+");
     private static final Pattern ISBN_PATTERN = Pattern.compile(
             "(97[89][\\d-]{10,17}|[\\d-]{9,13}[0-9Xx])");
@@ -112,7 +118,34 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 book != null ? book.getTitle() : title);
 
         List<BookMetadata> results = List.of();
-        for (String query : buildSearchQueries(title, author, isbn)) {
+        if (isbn != null) {
+            results = searchProducts(MetadataSearchUtils.isbnVariants(isbn), title, author, isbn);
+        }
+        // Product search ranks in-stock goods first and is fuzzy, so books that
+        // are out of print often never appear in it. The author's catalogue page
+        // lists every edition, so it is the reliable source when both a title
+        // and an author are known.
+        if (results.isEmpty() && title != null && author != null) {
+            results = searchAuthorCatalog(title, author, isbn != null);
+        }
+        if (results.isEmpty()) {
+            results = searchProducts(buildSearchQueries(title, author, null), title, author, isbn);
+        }
+
+        if (results.isEmpty()) {
+            log.info("No Labirint results found for query: {}",
+                    title != null ? title : (author != null ? author : isbn));
+            return List.of();
+        }
+
+        log.info("Found {} Labirint results for query: {}", results.size(),
+                title != null ? title : (author != null ? author : isbn));
+        return results;
+    }
+
+    private List<BookMetadata> searchProducts(List<String> queries, String title, String author, String isbn) {
+        List<BookMetadata> results = List.of();
+        for (String query : queries) {
             List<BookMetadata> cards = search(query);
             if (cards.isEmpty()) {
                 continue;
@@ -140,16 +173,195 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
             results = hydrated;
             break;
         }
+        return results;
+    }
 
-        if (results.isEmpty()) {
-            log.info("No Labirint results found for query: {}",
-                    title != null ? title : (author != null ? author : isbn));
+    /**
+     * Finds the author through the "Авторы" tab of the search, then matches the
+     * title against every edition listed on the author's page.
+     *
+     * @param exactTitleOnly when an ISBN was supplied but no edition with that
+     *                       ISBN exists, only an exact title is accepted
+     */
+    private List<BookMetadata> searchAuthorCatalog(String title, String author, boolean exactTitleOnly) {
+        String wantedTitle = MetadataSearchUtils.cleanTitle(title);
+        if (wantedTitle == null) {
             return List.of();
         }
+        for (String singleAuthor : splitAuthors(author)) {
+            for (String profileId : findAuthorProfiles(singleAuthor)) {
+                List<BookMetadata> matches = findTitleInAuthorCatalog(profileId, wantedTitle, exactTitleOnly);
+                if (!matches.isEmpty()) {
+                    log.debug("Labirint author catalogue {} matched {} edition(s) of '{}'",
+                            profileId, matches.size(), title);
+                    return hydrate(matches.subList(0, Math.min(matches.size(), MAX_RESULTS)),
+                            MAX_HYDRATED_RESULTS);
+                }
+            }
+        }
+        return List.of();
+    }
 
-        log.info("Found {} Labirint results for query: {}", results.size(),
-                title != null ? title : (author != null ? author : isbn));
-        return results;
+    private List<String> splitAuthors(String author) {
+        List<String> authors = new ArrayList<>();
+        for (String part : author.split("[,;]")) {
+            addIfNotBlank(authors, part.trim());
+        }
+        return authors;
+    }
+
+    private List<String> findAuthorProfiles(String author) {
+        // Only multi-word variants: a bare first name or surname matches too many people.
+        List<String> queries = MetadataSearchUtils.authorVariants(author).stream()
+                .filter(variant -> variant.contains(" "))
+                .toList();
+        if (queries.isEmpty()) {
+            queries = List.of(author.trim());
+        }
+        for (String query : queries) {
+            String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8).replace("+", "%20");
+            String html = getHtml(SITE_BASE + "/search/" + encoded + "/?stype=1&nrd=0");
+            if (html == null || html.isBlank()) {
+                continue;
+            }
+            List<String> ids = new ArrayList<>();
+            for (Element link : Jsoup.parse(html).select("a.rubric-list-item[href]")) {
+                Matcher matcher = AUTHOR_HREF_PATTERN.matcher(link.attr("href"));
+                String name = text(link.selectFirst(".rubric-item-name"));
+                if (matcher.find() && authorProfileMatches(name, author) && !ids.contains(matcher.group(1))) {
+                    ids.add(matcher.group(1));
+                }
+                if (ids.size() >= MAX_AUTHOR_PROFILES) {
+                    break;
+                }
+            }
+            if (!ids.isEmpty()) {
+                return ids;
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Profile names are "Фамилия Имя Отчество". The query may be in any order
+     * and with or without a patronymic, so at least two query words (or the
+     * only one) must appear in the profile name.
+     */
+    private boolean authorProfileMatches(String profileName, String author) {
+        if (profileName == null) {
+            return false;
+        }
+        Set<String> profileTokens = Set.of(MetadataSearchUtils.normalizeText(profileName).split(" "));
+        String[] queryTokens = MetadataSearchUtils.normalizeText(author).split(" ");
+        long matched = java.util.Arrays.stream(queryTokens).filter(profileTokens::contains).count();
+        return matched >= Math.min(2, queryTokens.length);
+    }
+
+    private List<BookMetadata> findTitleInAuthorCatalog(String profileId, String wantedTitle, boolean exactTitleOnly) {
+        Map<String, BookMetadata> books = new LinkedHashMap<>();
+        for (int page = 1; page <= MAX_AUTHOR_PAGES; page++) {
+            String url = SITE_BASE + "/authors/" + profileId + "/" + (page > 1 ? "?page=" + page : "");
+            String html = getHtml(url);
+            if (html == null || html.isBlank()) {
+                break;
+            }
+            int before = books.size();
+            for (Element card : Jsoup.parse(html).select("[data-product-id][data-name]")) {
+                if (!isBookCard(card)) {
+                    continue;
+                }
+                BookMetadata metadata = mapAuthorCard(card);
+                if (metadata != null) {
+                    books.putIfAbsent(metadata.getLabirintId(), metadata);
+                }
+            }
+            boolean exactFound = books.values().stream()
+                    .anyMatch(book -> titleMatchScore(book.getTitle(), wantedTitle) == TITLE_EXACT);
+            if (books.size() == before || exactFound) {
+                break;
+            }
+        }
+
+        int minimumScore = exactTitleOnly ? TITLE_EXACT : TITLE_LAST_SEGMENT;
+        return books.values().stream()
+                .filter(book -> titleMatchScore(book.getTitle(), wantedTitle) >= minimumScore)
+                .sorted(java.util.Comparator.comparingInt(
+                        (BookMetadata book) -> titleMatchScore(book.getTitle(), wantedTitle)).reversed())
+                .toList();
+    }
+
+    /**
+     * {@link #TITLE_EXACT} for the same title, {@link #TITLE_LAST_SEGMENT} when
+     * only the part after a series prefix matches ("Отражение не меня. Сердце
+     * Оххарона" for "Сердце Оххарона", or the other way round), 0 otherwise.
+     */
+    private int titleMatchScore(String candidateTitle, String wantedTitle) {
+        String candidate = MetadataSearchUtils.normalizeText(MetadataSearchUtils.cleanTitle(candidateTitle));
+        String wanted = MetadataSearchUtils.normalizeText(wantedTitle);
+        if (candidate.isEmpty() || wanted.isEmpty()) {
+            return 0;
+        }
+        if (candidate.equals(wanted)) {
+            return TITLE_EXACT;
+        }
+        String candidateLast = MetadataSearchUtils.normalizeText(lastTitleSegment(candidateTitle));
+        String wantedLast = MetadataSearchUtils.normalizeText(lastTitleSegment(wantedTitle));
+        if (candidateLast.equals(wanted) || wantedLast.equals(candidate)
+                || (!candidateLast.isEmpty() && candidateLast.equals(wantedLast))) {
+            return TITLE_LAST_SEGMENT;
+        }
+        return 0;
+    }
+
+    private String lastTitleSegment(String title) {
+        String cleaned = MetadataSearchUtils.cleanTitle(title);
+        if (cleaned == null) {
+            return "";
+        }
+        String[] segments = TITLE_SEGMENT_SEPARATOR.split(cleaned);
+        return segments[segments.length - 1];
+    }
+
+    private BookMetadata mapAuthorCard(Element card) {
+        String id = trimToNull(card.attr("data-product-id"));
+        String title = trimToNull(card.attr("data-name"));
+        if (id == null || title == null) {
+            return null;
+        }
+
+        // The cover link title is "Автор, Соавтор - Название".
+        List<String> authors = new ArrayList<>();
+        Element coverLink = card.selectFirst("a.cover[title]");
+        String coverTitle = coverLink != null ? coverLink.attr("title") : "";
+        String suffix = " - " + title;
+        if (coverTitle.endsWith(suffix)) {
+            for (String name : coverTitle.substring(0, coverTitle.length() - suffix.length()).split(",")) {
+                addIfNotBlank(authors, name.trim());
+            }
+        }
+
+        Element cover = card.selectFirst("img.book-img-cover[data-src]");
+        if (cover == null) {
+            cover = card.selectFirst("img.book-img-cover");
+        }
+        String coverUrl = cover != null
+                ? firstNonBlank(cover.attr("data-src"), cover.attr("src"))
+                : null;
+
+        Set<String> categories = new LinkedHashSet<>();
+        addIfNotBlank(categories, card.attr("data-maingenre-name"));
+
+        return BookMetadata.builder()
+                .provider(MetadataProvider.LABIRINT)
+                .labirintId(id)
+                .title(title)
+                .authors(authors)
+                .thumbnailUrl(normalizeUrl(coverUrl))
+                .externalUrl(SITE_BASE + "/books/" + id + "/")
+                .publisher(blankToNull(card.attr("data-pubhouse")))
+                .seriesName(blankToNull(card.attr("data-series")))
+                .categories(categories)
+                .build();
     }
 
     @Override

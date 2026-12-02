@@ -135,7 +135,16 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 continue;
             }
 
-            List<BookMetadata> hydrated = hydrate(candidates);
+            // A search card and its detail page can name different editions:
+            // the card "Нечаянные крылья" opens "Единственный дракон. Книги 1 и 2".
+            // The detail title is what gets saved, so it has to match too.
+            List<BookMetadata> hydrated = hydrate(candidates).stream()
+                    .filter(metadata -> title == null
+                            || MetadataSearchUtils.titleMatches(metadata.getTitle(), title, false))
+                    .toList();
+            if (hydrated.isEmpty()) {
+                continue;
+            }
             log.info("Found {} FB2.top results for query: {}", hydrated.size(), query);
             return hydrated;
         }
@@ -180,7 +189,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private List<String> buildSearchQueries(String title, String author) {
         Set<String> queries = new LinkedHashSet<>();
         if (title != null) {
-            queries.add(title);
+            queries.addAll(MetadataSearchUtils.titleSearchVariants(title));
         }
         if (author != null) {
             queries.addAll(MetadataSearchUtils.authorVariants(author));
@@ -404,8 +413,9 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     }
 
     private boolean matchesSearch(BookMetadata metadata, String title, String author) {
-        if (title != null && !MetadataSearchUtils.normalizeText(metadata.getTitle())
-                .equals(MetadataSearchUtils.normalizeText(title))) {
+        // Library titles often carry "(СИ)", a volume number or a series prefix
+        // that fb2.top does not use; the core title must still be equal.
+        if (title != null && !MetadataSearchUtils.titleMatches(metadata.getTitle(), title, false)) {
             return false;
         }
         if (author != null) {

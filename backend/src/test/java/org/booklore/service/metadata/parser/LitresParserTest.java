@@ -100,7 +100,7 @@ class LitresParserTest {
         assertThat(result.getSubtitle()).isNull();
         assertThat(result.getAuthors()).containsExactly("Фрэнк Герберт", "Юрий Соколов");
         assertThat(result.getDescription()).startsWith("Роман «Дюна», первая книга прославленной саги");
-        assertThat(result.getThumbnailUrl()).isEqualTo("https://cdn2.litres.ru/pub/c/cover/55339991.jpg");
+        assertThat(result.getThumbnailUrl()).isEqualTo("https://cdn.litres.ru/pub/c/cover/55339991.jpg");
         assertThat(result.getExternalUrl()).isEqualTo("https://www.litres.ru/book/frenk-gerbert/duna-55339991/");
         assertThat(result.getCategories()).contains("космическая фантастика", "зарубежная фантастика");
         assertThat(result.getTags()).contains("экранизации", "космоопера");
@@ -160,6 +160,29 @@ class LitresParserTest {
         assertThat(result).isNotNull();
         assertThat(result.getLitresId()).isEqualTo("55339991");
         assertThat(result.getTitle()).isEqualTo("Дюна");
+    }
+
+    @Test
+    void fetchDetailedMetadata_rewritesAbsoluteCoverUrlsToWorkingCdnHost() throws Exception {
+        // cdn2.litres.ru (and cdn1/3/4) reject TLS handshakes; cdn.litres.ru serves the same paths.
+        mockSettings(true);
+        mockHttp(Map.of("https://api.litres.ru/foundation/api/arts/55339991", detailDuneJson.replace(
+                "\"/pub/c/cover/55339991.jpg\"", "\"https://cdn2.litres.ru/pub/c/cover/55339991.jpg\"")));
+
+        BookMetadata result = parser.fetchDetailedMetadata("55339991");
+
+        assertThat(result.getThumbnailUrl()).isEqualTo("https://cdn.litres.ru/pub/c/cover/55339991.jpg");
+    }
+
+    @Test
+    void fetchDetailedMetadata_buildsCoverUrlFromIdWhenApiHasNoCover() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://api.litres.ru/foundation/api/arts/55339991", detailDuneJson.replace(
+                "\"cover_url\": \"/pub/c/cover/55339991.jpg\"", "\"cover_url\": null")));
+
+        BookMetadata result = parser.fetchDetailedMetadata("55339991");
+
+        assertThat(result.getThumbnailUrl()).isEqualTo("https://cdn.litres.ru/pub/c/cover/55339991.jpg");
     }
 
     @Test
@@ -267,6 +290,46 @@ class LitresParserTest {
                 .map(request -> request.uri().getQuery())
                 .filter(query -> query != null && query.startsWith("q=")))
                 .allSatisfy(query -> assertThat(query).contains("Загадка"));
+    }
+
+    @Test
+    void fetchMetadata_findsBookWhoseLibraryTitleHasSeriesPrefixAndMarker() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of(
+                "https://api.litres.ru/foundation/api/search", searchDuneJson,
+                "https://api.litres.ru/foundation/api/arts/55339991", detailDuneJson));
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder().title("Хроники Дюны 1. Дюна (СИ)").author("Фрэнк Герберт").build());
+
+        assertThat(results).extracting(BookMetadata::getLitresId).containsExactly("55339991");
+    }
+
+    @Test
+    void fetchMetadata_searchesCleanedTitleAndSkipsDetailsOfOtherTitles() throws Exception {
+        mockSettings(true);
+        List<HttpRequest> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    requests.add(request);
+                    if (request.uri().getPath().endsWith("/search")) {
+                        return response(200, searchDuneJson.replace("\"Дюна\"", "\"Мессия Дюны\""), Map.of());
+                    }
+                    return response(200, detailDuneJson, Map.of());
+                });
+
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().build(),
+                FetchMetadataRequest.builder().title("Королева согласна (СИ)").author("Маргарита Ардо").build());
+
+        assertThat(results).isEmpty();
+        assertThat(requests).extracting(request -> request.uri().getPath())
+                .allMatch(path -> path.endsWith("/search"));
+        assertThat(requests).extracting(request -> request.uri().getQuery())
+                .containsExactly("q=Королева согласна Маргарита Ардо&types=text_book&limit=10",
+                        "q=Королева согласна&types=text_book&limit=10");
     }
 
     @Test
