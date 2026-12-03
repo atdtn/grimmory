@@ -6,6 +6,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.AppSettings;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import tools.jackson.databind.JsonNode;
@@ -60,6 +61,10 @@ class MetadataEvalLiveTest {
     private static final List<String> ALL_PROVIDERS =
             List.of("litres", "fb2top", "fantasyworlds", "litnet", "labirint", "goodreads");
 
+    /** One cache shared by all providers, as in the application; only with EVAL_CACHE=true. */
+    private static final ProviderResponseCache CACHE =
+            Boolean.parseBoolean(System.getenv("EVAL_CACHE")) ? new ProviderResponseCache(true) : null;
+
     private record Provider(String key, BookParser parser, LoggingHttpClient client, Function<BookMetadata, String> id) {
     }
 
@@ -75,6 +80,11 @@ class MetadataEvalLiveTest {
         for (Provider provider : providers()) {
             Thread thread = new Thread(() -> {
                 int count = Math.min(provider.key().equals("fantasyworlds") ? fwLimit : limit, books.size());
+                // With EVAL_CACHE the set runs twice; the second pass shows what the cache saves.
+                int passes = CACHE == null ? 1 : 2;
+                for (int pass = 1; pass <= passes; pass++) {
+                String suffix = passes == 1 ? "" : "-pass" + pass;
+                int passRequests0 = provider.client().requests.get();
                 Map<String, Integer> verdicts = new TreeMap<>();
                 StringBuilder tsv = new StringBuilder(
                         "i\ttitle\tauthor\texpected\tverdict\ttop1\ttop2\ttop3\tms\trequests\tnon200\n");
@@ -123,16 +133,20 @@ class MetadataEvalLiveTest {
                     cells.add(String.valueOf(client.requests.get() - requests0));
                     cells.add(String.valueOf(client.non200.get() - errors0));
                     tsv.append(String.join("\t", cells)).append('\n');
-                    System.out.println(provider.key() + " " + (i + 1) + "/" + count + " " + title + " -> " + verdict);
-                    write("eval-" + provider.key() + ".tsv", tsv.toString());
+                    System.out.println(provider.key() + suffix + " " + (i + 1) + "/" + count + " " + title + " -> " + verdict);
+                    write("eval-" + provider.key() + suffix + ".tsv", tsv.toString());
                     write("eval-" + provider.key() + ".http.log", client.logText());
-                    if (i + 1 < count && !sleep(pause)) {
+                    // A cached book made no requests, so there is nothing to pause for.
+                    boolean madeRequests = client.requests.get() > requests0;
+                    if (madeRequests && i + 1 < count && !sleep(pause)) {
                         return;
                     }
                 }
                 synchronized (summary) {
-                    summary.put(provider.key(), verdicts + " requests=" + provider.client().requests.get()
+                    summary.put(provider.key() + suffix, verdicts + " requests="
+                            + (provider.client().requests.get() - passRequests0)
                             + " non200=" + provider.client().non200.get());
+                }
                 }
             }, provider.key());
             threads.add(thread);
@@ -333,14 +347,15 @@ class MetadataEvalLiveTest {
         List<Provider> providers = new ArrayList<>();
         for (String key : keys) {
             LoggingHttpClient client = new LoggingHttpClient(key, appHttpClient());
+            ProviderResponseCache cache = CACHE == null ? ProviderResponseCache.disabled() : CACHE;
             providers.add(switch (key) {
-                case "litres" -> new Provider(key, new LitresParser(OM, settings, client), client, BookMetadata::getLitresId);
-                case "fb2top" -> new Provider(key, new Fb2TopParser(settings, client), client, BookMetadata::getFb2TopId);
-                case "fantasyworlds" -> new Provider(key, new FantasyWorldsParser(OM, settings, client), client,
+                case "litres" -> new Provider(key, new LitresParser(OM, settings, client, cache), client, BookMetadata::getLitresId);
+                case "fb2top" -> new Provider(key, new Fb2TopParser(settings, client, cache), client, BookMetadata::getFb2TopId);
+                case "fantasyworlds" -> new Provider(key, new FantasyWorldsParser(OM, settings, client, cache), client,
                         BookMetadata::getFantasyWorldsId);
-                case "litnet" -> new Provider(key, new LitnetParser(OM, settings, client), client, BookMetadata::getLitnetId);
-                case "labirint" -> new Provider(key, new LabirintParser(settings, client), client, BookMetadata::getLabirintId);
-                case "goodreads" -> new Provider(key, new GoodReadsParser(client, settings, OM), client,
+                case "litnet" -> new Provider(key, new LitnetParser(OM, settings, client, cache), client, BookMetadata::getLitnetId);
+                case "labirint" -> new Provider(key, new LabirintParser(settings, client, cache), client, BookMetadata::getLabirintId);
+                case "goodreads" -> new Provider(key, new GoodReadsParser(client, settings, OM, cache), client,
                         BookMetadata::getGoodreadsId);
                 default -> throw new IllegalArgumentException("Unknown provider: " + key);
             });

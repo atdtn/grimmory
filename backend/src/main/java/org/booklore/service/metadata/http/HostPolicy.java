@@ -17,6 +17,11 @@ import java.util.function.Predicate;
 @Builder(toBuilder = true)
 public final class HostPolicy {
 
+    /** How long a search page is kept in {@link ProviderResponseCache}. */
+    public static final Duration SEARCH_TTL = Duration.ofHours(24);
+    /** How long a book page is kept in {@link ProviderResponseCache}. */
+    public static final Duration DETAIL_TTL = Duration.ofDays(7);
+
     /** Name used in logs ("FB2.top"). */
     private final String name;
 
@@ -63,4 +68,21 @@ public final class HostPolicy {
      */
     @Builder.Default
     private final Function<String, Map<String, String>> challengeCookies = body -> Map.of();
+
+    /** How long a 2xx page of this URL is cached; null — not cached. */
+    @Builder.Default
+    private final Function<String, Duration> cacheTtl = url -> null;
+
+    /** A 2xx page that must not be cached (FB2.top "too many requests" page). */
+    @Builder.Default
+    private final Predicate<String> cacheable = body -> true;
+
+    /** False: only the status and final URI are cached (an ISBN redirect needs no page). */
+    @Builder.Default
+    private final boolean cacheBody = true;
+
+    /** Book pages for {@link #DETAIL_TTL}, everything else for {@link #SEARCH_TTL}. */
+    public static Function<String, Duration> searchOrDetail(Predicate<String> isDetailUrl) {
+        return url -> isDetailUrl.test(url) ? DETAIL_TTL : SEARCH_TTL;
+    }
 }

@@ -8,6 +8,7 @@ import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
@@ -66,6 +67,13 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
     @Autowired
     public LitnetParser(ObjectMapper objectMapper,
                         AppSettingService appSettingService,
+                        HttpClient httpClient,
+                        ProviderResponseCache cache) {
+        this(objectMapper, appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS, cache);
+    }
+
+    public LitnetParser(ObjectMapper objectMapper,
+                        AppSettingService appSettingService,
                         HttpClient httpClient) {
         this(objectMapper, appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS);
     }
@@ -74,9 +82,17 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
                  AppSettingService appSettingService,
                  HttpClient httpClient,
                  long requestIntervalMs) {
+        this(objectMapper, appSettingService, httpClient, requestIntervalMs, ProviderResponseCache.disabled());
+    }
+
+    private LitnetParser(ObjectMapper objectMapper,
+                         AppSettingService appSettingService,
+                         HttpClient httpClient,
+                         long requestIntervalMs,
+                         ProviderResponseCache cache) {
         this.objectMapper = objectMapper;
         this.appSettingService = appSettingService;
-        this.http = new ScrapingHttpClient(httpClient);
+        this.http = new ScrapingHttpClient(httpClient, cache);
         this.policy = HostPolicy.builder()
                 .name("Litnet")
                 .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
@@ -88,6 +104,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
                         "Referer", SITE_BASE + "/"))
                 .cookies(true)
                 .retryBody(LitnetParser::isCloudflareChallenge)
+                .cacheTtl(HostPolicy.searchOrDetail(url -> url.contains("/ru/book/")))
                 .build();
     }
 

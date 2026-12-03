@@ -20,6 +20,9 @@ app:
     admin-group: ${REMOTE_AUTH_ADMIN_GROUP}
     groups-delimiter: ${REMOTE_AUTH_GROUPS_DELIMITER:\\s+}
   disk-type: ${DISK_TYPE:LOCAL}
+  metadata-cache:
+    # Keeps metadata provider pages in memory (search 24 h, book pages 7 days, up to 50 MB).
+    enabled: ${METADATA_CACHE_ENABLED:true}
 
   oidc:
     force-disable: ${FORCE_DISABLE_OIDC:false}

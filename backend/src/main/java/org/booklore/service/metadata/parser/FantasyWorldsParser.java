@@ -8,6 +8,7 @@ import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
@@ -71,6 +72,13 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
     @Autowired
     public FantasyWorldsParser(ObjectMapper objectMapper,
                                AppSettingService appSettingService,
+                               HttpClient httpClient,
+                               ProviderResponseCache cache) {
+        this(objectMapper, appSettingService, httpClient, DEFAULT_CRAWL_DELAY_MS, cache);
+    }
+
+    public FantasyWorldsParser(ObjectMapper objectMapper,
+                               AppSettingService appSettingService,
                                HttpClient httpClient) {
         this(objectMapper, appSettingService, httpClient, DEFAULT_CRAWL_DELAY_MS);
     }
@@ -79,9 +87,17 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
                         AppSettingService appSettingService,
                         HttpClient httpClient,
                         long crawlDelayMs) {
+        this(objectMapper, appSettingService, httpClient, crawlDelayMs, ProviderResponseCache.disabled());
+    }
+
+    private FantasyWorldsParser(ObjectMapper objectMapper,
+                                AppSettingService appSettingService,
+                                HttpClient httpClient,
+                                long crawlDelayMs,
+                                ProviderResponseCache cache) {
         this.objectMapper = objectMapper;
         this.appSettingService = appSettingService;
-        this.http = new ScrapingHttpClient(httpClient);
+        this.http = new ScrapingHttpClient(httpClient, cache);
         // The Crawl-delay is measured from the end of a response to the next request.
         this.policy = HostPolicy.builder()
                 .name("Fantasy Worlds")
@@ -91,6 +107,7 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
                         "User-Agent", USER_AGENT,
                         "Accept-Language", "ru-RU,ru;q=0.9",
                         "Referer", SITE_BASE + "/"))
+                .cacheTtl(HostPolicy.searchOrDetail(url -> url.contains("/lib/id")))
                 .build();
     }
 

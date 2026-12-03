@@ -13,11 +13,13 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.util.BookUtils;
 import org.booklore.util.LanguageNormalizer;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import tools.jackson.core.type.TypeReference;
@@ -98,12 +100,19 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
 
     private final ScrapingHttpClient http;
     private final HostPolicy sitePolicy;
+    private final HostPolicy isbnPolicy;
     private final HostPolicy graphqlPolicy;
     private final AppSettingService appSettingService;
     private final ObjectMapper objectMapper;
 
     public GoodReadsParser(HttpClient httpClient, AppSettingService appSettingService, ObjectMapper objectMapper) {
-        this.http = new ScrapingHttpClient(httpClient);
+        this(httpClient, appSettingService, objectMapper, ProviderResponseCache.disabled());
+    }
+
+    @Autowired
+    public GoodReadsParser(HttpClient httpClient, AppSettingService appSettingService, ObjectMapper objectMapper,
+                           ProviderResponseCache cache) {
+        this.http = new ScrapingHttpClient(httpClient, cache);
         // 403 is not repeated: GraphQL answers it when the API key is refused.
         IntPredicate retryStatus = status -> status == 429 || status >= 500;
         this.sitePolicy = HostPolicy.builder()
@@ -111,13 +120,18 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                 .timeout(REQUEST_TIMEOUT)
                 .minIntervalMs(1_000L)
                 .retryStatus(retryStatus)
+                .cacheTtl(url -> HostPolicy.SEARCH_TTL)
                 .build();
+        // The ISBN lookup only needs the book page it redirects to, not the page itself.
+        this.isbnPolicy = sitePolicy.toBuilder().cacheBody(false).build();
         this.graphqlPolicy = HostPolicy.builder()
                 .name("Goodreads GraphQL")
                 .timeout(REQUEST_TIMEOUT)
                 .minIntervalMs(500L)
                 .jitterMs(1_000L)
                 .retryStatus(retryStatus)
+                .cacheTtl(url -> HostPolicy.DETAIL_TTL)
+                .cacheable(body -> !body.contains("\"errors\""))
                 .build();
         this.appSettingService = appSettingService;
         this.objectMapper = objectMapper;
@@ -277,7 +291,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     }
 
     private String resolveIsbn(String isbn) {
-        ScrapingHttpClient.Response response = http.get(sitePolicy, BASE_ISBN_URL + isbn, Map.of());
+        ScrapingHttpClient.Response response = http.get(isbnPolicy, BASE_ISBN_URL + isbn, Map.of());
         if (response == null || response.uri() == null) {
             return null;
         }

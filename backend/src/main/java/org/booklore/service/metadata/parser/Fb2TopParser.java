@@ -8,6 +8,7 @@ import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
@@ -80,6 +81,10 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private final long[] rateLimitWaitsMs;
 
     @Autowired
+    public Fb2TopParser(AppSettingService appSettingService, HttpClient httpClient, ProviderResponseCache cache) {
+        this(appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS, DEFAULT_RATE_LIMIT_WAITS_MS, cache);
+    }
+
     public Fb2TopParser(AppSettingService appSettingService, HttpClient httpClient) {
         this(appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS);
     }
@@ -94,8 +99,16 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                  HttpClient httpClient,
                  long requestIntervalMs,
                  long[] rateLimitWaitsMs) {
+        this(appSettingService, httpClient, requestIntervalMs, rateLimitWaitsMs, ProviderResponseCache.disabled());
+    }
+
+    private Fb2TopParser(AppSettingService appSettingService,
+                         HttpClient httpClient,
+                         long requestIntervalMs,
+                         long[] rateLimitWaitsMs,
+                         ProviderResponseCache cache) {
         this.appSettingService = appSettingService;
-        this.http = new ScrapingHttpClient(httpClient);
+        this.http = new ScrapingHttpClient(httpClient, cache);
         this.policy = HostPolicy.builder()
                 .name("FB2.top")
                 .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
@@ -107,6 +120,8 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                         "Referer", SITE_BASE + "/"))
                 .cookies(true)
                 .challengeCookies(Fb2TopParser::challengeCookies)
+                .cacheTtl(HostPolicy.searchOrDetail(url -> !url.contains("/search?")))
+                .cacheable(body -> !body.contains(RATE_LIMIT_MARKER))
                 .build();
         this.rateLimitWaitsMs = rateLimitWaitsMs.clone();
     }

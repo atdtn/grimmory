@@ -8,10 +8,12 @@ import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
@@ -60,9 +62,15 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
     private final HostPolicy policy;
 
     public LitresParser(ObjectMapper objectMapper, AppSettingService appSettingService, HttpClient httpClient) {
+        this(objectMapper, appSettingService, httpClient, ProviderResponseCache.disabled());
+    }
+
+    @Autowired
+    public LitresParser(ObjectMapper objectMapper, AppSettingService appSettingService, HttpClient httpClient,
+                        ProviderResponseCache cache) {
         this.objectMapper = objectMapper;
         this.appSettingService = appSettingService;
-        this.http = new ScrapingHttpClient(httpClient);
+        this.http = new ScrapingHttpClient(httpClient, cache);
         this.policy = HostPolicy.builder()
                 .name("LitRes")
                 .timeout(Duration.ofSeconds(CONNECTION_TIMEOUT_SECONDS))
@@ -73,6 +81,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
                         "Referer", SITE_BASE + "/"))
                 // The API can answer HTTP 200 with its own error status in the body.
                 .retryBody(body -> isRetryable(apiStatus(body)))
+                .cacheTtl(HostPolicy.searchOrDetail(url -> url.contains("/arts/")))
                 .build();
     }
 

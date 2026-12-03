@@ -8,6 +8,7 @@ import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
@@ -69,6 +70,10 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
     private final HostPolicy policy;
 
     @Autowired
+    public LabirintParser(AppSettingService appSettingService, HttpClient httpClient, ProviderResponseCache cache) {
+        this(appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS, cache);
+    }
+
     public LabirintParser(AppSettingService appSettingService, HttpClient httpClient) {
         this(appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS);
     }
@@ -76,8 +81,15 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
     LabirintParser(AppSettingService appSettingService,
                    HttpClient httpClient,
                    long requestIntervalMs) {
+        this(appSettingService, httpClient, requestIntervalMs, ProviderResponseCache.disabled());
+    }
+
+    private LabirintParser(AppSettingService appSettingService,
+                           HttpClient httpClient,
+                           long requestIntervalMs,
+                           ProviderResponseCache cache) {
         this.appSettingService = appSettingService;
-        this.http = new ScrapingHttpClient(httpClient);
+        this.http = new ScrapingHttpClient(httpClient, cache);
         this.policy = HostPolicy.builder()
                 .name("Labirint")
                 .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
@@ -88,6 +100,7 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                         "Accept-Language", "ru-RU,ru;q=0.9",
                         "Referer", SITE_BASE + "/"))
                 .cookies(true)
+                .cacheTtl(HostPolicy.searchOrDetail(url -> url.contains("/books/")))
                 .build();
     }
 

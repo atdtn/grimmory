@@ -47,15 +47,25 @@ public class ScrapingHttpClient {
     private static final long SUMMARY_INTERVAL_MS = Duration.ofMinutes(10).toMillis();
 
     private final HttpClient httpClient;
+    private final ProviderResponseCache cache;
     private final LongSupplier clock;
     private final Map<String, HostState> hosts = new ConcurrentHashMap<>();
 
     public ScrapingHttpClient(HttpClient httpClient) {
-        this(httpClient, System::currentTimeMillis);
+        this(httpClient, ProviderResponseCache.disabled());
+    }
+
+    public ScrapingHttpClient(HttpClient httpClient, ProviderResponseCache cache) {
+        this(httpClient, cache, System::currentTimeMillis);
     }
 
     ScrapingHttpClient(HttpClient httpClient, LongSupplier clock) {
+        this(httpClient, ProviderResponseCache.disabled(), clock);
+    }
+
+    ScrapingHttpClient(HttpClient httpClient, ProviderResponseCache cache, LongSupplier clock) {
         this.httpClient = httpClient;
+        this.cache = cache;
         this.clock = clock;
     }
 
@@ -124,6 +134,24 @@ public class ScrapingHttpClient {
     }
 
     private Response send(HostPolicy policy, URI uri, Map<String, String> headers, String postBody) {
+        Duration ttl = policy.getCacheTtl().apply(uri.toString());
+        String cacheKey = ttl == null ? null : (postBody == null ? "GET " + uri : "POST " + uri + " " + postBody);
+        if (cacheKey != null) {
+            Response cached = cache.get(cacheKey);
+            if (cached != null) {
+                log.debug("{} page from cache: {}", policy.getName(), uri);
+                return cached;
+            }
+        }
+        Response response = sendToHost(policy, uri, headers, postBody);
+        if (cacheKey != null && response != null && response.isSuccess()
+                && policy.getCacheable().test(response.body())) {
+            cache.put(cacheKey, response, ttl, policy.isCacheBody());
+        }
+        return response;
+    }
+
+    private Response sendToHost(HostPolicy policy, URI uri, Map<String, String> headers, String postBody) {
         HostState state = state(uri);
         String name = policy.getName();
         int maxAttempts = Math.max(1, policy.getMaxAttempts());
