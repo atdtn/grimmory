@@ -7,6 +7,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -150,9 +151,7 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
             if (cards.isEmpty()) {
                 continue;
             }
-            List<BookMetadata> candidates = cards.stream()
-                    .filter(metadata -> matchesSearch(metadata, title, author, isbn))
-                    .toList();
+            List<BookMetadata> candidates = MatchRanking.rankPreview(cards, title, author, true);
             if (candidates.isEmpty()) {
                 continue;
             }
@@ -170,8 +169,10 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 // returned as the requested edition.
                 continue;
             }
-            results = hydrated;
-            break;
+            results = MatchRanking.rank(hydrated, title, author);
+            if (!results.isEmpty()) {
+                break;
+            }
         }
         return results;
     }
@@ -194,8 +195,12 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 if (!matches.isEmpty()) {
                     log.debug("Labirint author catalogue {} matched {} edition(s) of '{}'",
                             profileId, matches.size(), title);
-                    return hydrate(matches.subList(0, Math.min(matches.size(), MAX_RESULTS)),
-                            MAX_HYDRATED_RESULTS);
+                    List<BookMetadata> ranked = MatchRanking.rank(
+                            hydrate(matches.subList(0, Math.min(matches.size(), MAX_RESULTS)), MAX_HYDRATED_RESULTS),
+                            title, author);
+                    if (!ranked.isEmpty()) {
+                        return ranked;
+                    }
                 }
             }
         }
@@ -723,41 +728,6 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         } else if (cleaned.length() == 10) {
             builder.isbn10(cleaned);
         }
-    }
-
-    private boolean matchesSearch(BookMetadata metadata, String title, String author, String isbn) {
-        if (isbn != null) {
-            // Cards do not expose ISBN; the exact ISBN check happens after
-            // hydration. Keep title/author candidates here.
-            if (title != null) {
-                return MetadataSearchUtils.matchesText(metadata.getTitle(), title)
-                        && (author == null || authorMatches(metadata, author));
-            }
-            if (author != null) {
-                return authorMatches(metadata, author);
-            }
-            return true;
-        }
-        if (title != null) {
-            return MetadataSearchUtils.matchesText(metadata.getTitle(), title)
-                    && (author == null || authorMatches(metadata, author));
-        }
-        if (author != null) {
-            return authorMatches(metadata, author);
-        }
-        return false;
-    }
-
-    private boolean authorMatches(BookMetadata metadata, String author) {
-        if (metadata.getAuthors() == null) {
-            return false;
-        }
-        for (String variant : MetadataSearchUtils.authorVariants(author)) {
-            if (metadata.getAuthors().stream().anyMatch(name -> MetadataSearchUtils.matchesText(name, variant))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private boolean isbnMatches(BookMetadata metadata, String isbn) {

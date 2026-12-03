@@ -17,7 +17,8 @@ public final class MetadataSearchUtils {
      * Returns search-friendly variants of an author name. Sites commonly omit
      * patronymics, so "Галина Васильевна Герасимова" is also searched as
      * "Галина Герасимова". Reversed forms ("Герасимова Галина Васильевна")
-     * are covered too.
+     * are covered too. The surname alone is the last variant; the first name
+     * alone is never one: it finds every author with that name.
      */
     public static List<String> authorVariants(String author) {
         if (author == null || author.isBlank()) {
@@ -29,16 +30,14 @@ public final class MetadataSearchUtils {
         variants.add(normalized);
 
         if (tokens.length >= 2) {
-            String first = tokens[0];
-            String last = tokens[tokens.length - 1];
-            if (!first.equalsIgnoreCase(last)) {
-                variants.add(first + " " + last);
+            boolean reversed = org.booklore.service.metadata.match.BookMatchScorer.endsWithPatronymic(tokens);
+            String surname = reversed ? tokens[0] : tokens[tokens.length - 1];
+            String given = reversed ? tokens[1] : tokens[0];
+            variants.add(given + " " + surname);
+            if (reversed) {
+                variants.add(surname + " " + given);
             }
-            variants.add(last);
-            variants.add(first);
-        }
-        if (tokens.length >= 3) {
-            variants.add(tokens[0] + " " + tokens[1]);
+            variants.add(surname);
         }
 
         return new ArrayList<>(variants);

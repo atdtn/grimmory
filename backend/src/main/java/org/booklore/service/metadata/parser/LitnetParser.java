@@ -7,6 +7,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -131,32 +132,32 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
         return fetchByAuthor(author);
     }
 
+    /**
+     * Tries the title forms from {@link MetadataSearchUtils#titleSearchVariants}
+     * ("Чужие крылья [СИ]" is "Чужие крылья" on the site). Search cards show
+     * the uploader, not the author, so cards are ranked by title and the author
+     * is checked on the hydrated details.
+     */
     private List<BookMetadata> fetchByTitle(String title, String author) {
-        List<JsonNode> books = search(title);
-        if (books.isEmpty()) {
-            log.info("No Litnet results found for query: {}", title);
-            return List.of();
-        }
-
-        List<BookMetadata> mapped = books.stream()
-                .map(this::mapSearchBook)
-                .filter(metadata -> metadata != null)
-                .filter(metadata -> MetadataSearchUtils.matchesText(metadata.getTitle(), title))
-                .limit(MAX_RESULTS)
-                .toList();
-        if (mapped.isEmpty()) {
-            log.info("No relevant Litnet results found for query: {}", title);
-            return List.of();
-        }
-
-        List<BookMetadata> hydrated = hydrate(mapped);
-        if (author != null) {
-            hydrated = hydrated.stream()
-                    .filter(metadata -> authorMatches(metadata, author))
+        for (String query : MetadataSearchUtils.titleSearchVariants(title)) {
+            List<BookMetadata> cards = search(query).stream()
+                    .map(this::mapSearchBook)
+                    .filter(metadata -> metadata != null)
                     .toList();
+            List<BookMetadata> candidates = MatchRanking.rankPreview(cards, title, author, false).stream()
+                    .limit(MAX_RESULTS)
+                    .toList();
+            if (candidates.isEmpty()) {
+                continue;
+            }
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates), title, author);
+            if (!hydrated.isEmpty()) {
+                log.info("Found {} Litnet results for query: {}", hydrated.size(), query);
+                return hydrated;
+            }
         }
-        log.info("Found {} Litnet results for query: {}", hydrated.size(), title);
-        return hydrated;
+        log.info("No Litnet results found for query: {}", title);
+        return List.of();
     }
 
     private List<BookMetadata> fetchByAuthor(String author) {
@@ -175,9 +176,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             }
             // Search results expose the uploader, so the real author is known
             // only after detail hydration.
-            List<BookMetadata> hydrated = hydrate(mapped).stream()
-                    .filter(metadata -> authorMatches(metadata, author))
-                    .toList();
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(mapped), null, author);
             if (!hydrated.isEmpty()) {
                 log.info("Found {} Litnet results for query: {}", hydrated.size(), authorQuery);
                 return hydrated;
@@ -507,18 +506,6 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             return trimToNull(cycle.asText());
         }
         return firstNonBlank(text(cycle, "name"), text(cycle, "title"));
-    }
-
-    private boolean authorMatches(BookMetadata metadata, String author) {
-        if (metadata.getAuthors() == null) {
-            return false;
-        }
-        for (String variant : MetadataSearchUtils.authorVariants(author)) {
-            if (metadata.getAuthors().stream().anyMatch(name -> MetadataSearchUtils.matchesText(name, variant))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void collectNames(JsonNode items, Set<String> target) {

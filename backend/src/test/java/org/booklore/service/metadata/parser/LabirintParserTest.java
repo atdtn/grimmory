@@ -86,7 +86,9 @@ class LabirintParserTest {
                 Book.builder().title("Мастер и Маргарита").build(),
                 FetchMetadataRequest.builder().title("Мастер и Маргарита").build());
 
-        assertThat(results).hasSize(2);
+        // Without an author only the exact title is accepted; the gift edition
+        // ("Мастер и Маргарита. Подарочное издание") is a partial title.
+        assertThat(results).hasSize(1);
         assertThat(results).extracting(BookMetadata::getTitle)
                 .doesNotContain("Игра настольная Мастер и Маргарита");
 
@@ -173,7 +175,8 @@ class LabirintParserTest {
                                         "Герасимова Галина Васильевна"),
                                 Map.of());
                     }
-                    return response(200, detailMasterHtml, Map.of());
+                    return response(200, detailMasterHtml.replace("Булгаков Михаил Афанасьевич",
+                            "Герасимова Галина Васильевна"), Map.of());
                 });
 
         List<BookMetadata> results = parser.fetchMetadata(

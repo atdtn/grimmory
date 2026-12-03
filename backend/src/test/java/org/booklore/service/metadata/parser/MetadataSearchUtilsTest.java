@@ -16,6 +16,15 @@ class MetadataSearchUtilsTest {
     }
 
     @Test
+    void authorVariantsNeverSearchTheFirstNameOrPatronymicAlone() {
+        assertThat(MetadataSearchUtils.authorVariants("Галина Васильевна Герасимова"))
+                .doesNotContain("Галина", "Васильевна", "Галина Васильевна");
+        assertThat(MetadataSearchUtils.authorVariants("Герасимова Галина Васильевна"))
+                .doesNotContain("Галина", "Васильевна", "Герасимова Васильевна");
+        assertThat(MetadataSearchUtils.authorVariants("Ольга Пашнина")).containsExactly("Ольга Пашнина", "Пашнина");
+    }
+
+    @Test
     void titleMatchingRespectsWordOrderAndProximity() {
         assertThat(MetadataSearchUtils.matchesText("Ветер и крылья. Старые дороги", "Старые дороги"))
                 .isTrue();

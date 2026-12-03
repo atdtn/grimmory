@@ -7,6 +7,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -125,12 +126,18 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
                 continue;
             }
 
-            List<BookMetadata> filtered = books.stream()
+            List<BookMetadata> mapped = books.stream()
                     .map(this::mapSearchBook)
                     .filter(metadata -> metadata != null)
-                    .filter(metadata -> matchesSearch(metadata, title, author, isbn))
-                    .limit(MAX_RESULTS)
                     .toList();
+            // An ISBN match is the requested edition; the rest is ranked by
+            // title and author, best first.
+            Set<BookMetadata> ordered = new LinkedHashSet<>();
+            mapped.stream().filter(metadata -> isbnMatches(metadata, isbn)).forEach(ordered::add);
+            if (title != null || author != null) {
+                ordered.addAll(MatchRanking.rank(mapped, title, author));
+            }
+            List<BookMetadata> filtered = ordered.stream().limit(MAX_RESULTS).toList();
             if (!filtered.isEmpty()) {
                 log.info("Found {} Fantasy Worlds results for query: {}", filtered.size(), query);
                 return filtered;
@@ -219,34 +226,10 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
         return results;
     }
 
-    private boolean matchesSearch(BookMetadata metadata, String title, String author, String isbn) {
-        if (isbn != null) {
-            String normalized = normalizeIsbn(isbn);
-            if (normalized != null
-                    && (normalized.equals(metadata.getIsbn13()) || normalized.equals(metadata.getIsbn10()))) {
-                return true;
-            }
-        }
-        if (title != null) {
-            return MetadataSearchUtils.titleMatches(metadata.getTitle(), title, true)
-                    && (author == null || authorMatches(metadata, author));
-        }
-        if (author != null) {
-            return authorMatches(metadata, author);
-        }
-        return false;
-    }
-
-    private boolean authorMatches(BookMetadata metadata, String author) {
-        if (metadata.getAuthors() == null) {
-            return false;
-        }
-        for (String variant : MetadataSearchUtils.authorVariants(author)) {
-            if (metadata.getAuthors().stream().anyMatch(name -> MetadataSearchUtils.matchesText(name, variant))) {
-                return true;
-            }
-        }
-        return false;
+    private boolean isbnMatches(BookMetadata metadata, String isbn) {
+        String normalized = isbn == null ? null : normalizeIsbn(isbn);
+        return normalized != null
+                && (normalized.equals(metadata.getIsbn13()) || normalized.equals(metadata.getIsbn10()));
     }
 
     private BookMetadata mapSearchBook(JsonNode book) {

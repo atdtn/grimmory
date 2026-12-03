@@ -7,6 +7,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -159,8 +160,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                         RATE_LIMIT_MARKER, java.util.Arrays.stream(rateLimitWaitsMs).sum(), title != null ? title : author);
                 return List.of();
             }
-            List<BookMetadata> candidates = found.stream()
-                    .filter(metadata -> matchesSearch(metadata, title, author))
+            List<BookMetadata> candidates = MatchRanking.rankPreview(found, title, author, true).stream()
                     .limit(MAX_RESULTS)
                     .toList();
             if (candidates.isEmpty()) {
@@ -169,11 +169,8 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
 
             // A search card and its detail page can name different editions:
             // the card "Нечаянные крылья" opens "Единственный дракон. Книги 1 и 2".
-            // The detail title is what gets saved, so it has to match too.
-            List<BookMetadata> hydrated = hydrate(candidates).stream()
-                    .filter(metadata -> title == null
-                            || MetadataSearchUtils.titleMatches(metadata.getTitle(), title, false))
-                    .toList();
+            // The detail title is what gets saved, so it is scored again.
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates), title, author);
             if (hydrated.isEmpty()) {
                 continue;
             }
@@ -452,30 +449,6 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
         }
         Integer value = positiveInteger(text(count));
         return value;
-    }
-
-    private boolean matchesSearch(BookMetadata metadata, String title, String author) {
-        // Library titles often carry "(СИ)", a volume number or a series prefix
-        // that fb2.top does not use; the core title must still be equal.
-        if (title != null && !MetadataSearchUtils.titleMatches(metadata.getTitle(), title, false)) {
-            return false;
-        }
-        if (author != null) {
-            return authorMatches(metadata, author);
-        }
-        return title != null;
-    }
-
-    private boolean authorMatches(BookMetadata metadata, String author) {
-        if (metadata.getAuthors() == null || metadata.getAuthors().isEmpty()) {
-            return false;
-        }
-        for (String variant : MetadataSearchUtils.authorVariants(author)) {
-            if (metadata.getAuthors().stream().anyMatch(name -> MetadataSearchUtils.matchesText(name, variant))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private String itemId(String href) {

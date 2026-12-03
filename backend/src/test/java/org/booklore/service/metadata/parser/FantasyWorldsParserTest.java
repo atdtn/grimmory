@@ -184,11 +184,16 @@ class FantasyWorldsParserTest {
         mockSettings(true);
         mockHttp(Map.of("https://fantasy-worlds.org/search.json", searchDuneJson));
 
-        List<BookMetadata> results = parser.fetchMetadata(
-                Book.builder().title("Дюна").build(),
-                FetchMetadataRequest.builder().title("Дюна").build());
+        // "Дюна" itself is not in this answer: "Капитул Дюны" and "Песчаные
+        // черви Дюны" are other books and must not be returned for it.
+        assertThat(parser.fetchMetadata(Book.builder().title("Дюна").build(),
+                FetchMetadataRequest.builder().title("Дюна").build())).isEmpty();
 
-        assertThat(results).hasSize(2);
+        List<BookMetadata> results = parser.fetchMetadata(
+                Book.builder().title("Капитул Дюны").build(),
+                FetchMetadataRequest.builder().title("Капитул Дюны").build());
+
+        assertThat(results).hasSize(1);
         BookMetadata result = results.getFirst();
         assertThat(result.getTitle()).isEqualTo("Капитул Дюны");
         assertThat(result.getSeriesName()).isEqualTo("Хроники Дюны");
@@ -198,7 +203,9 @@ class FantasyWorldsParserTest {
         assertThat(result.getFantasyWorldsRating()).isEqualTo(4.6);
         assertThat(result.getFantasyWorldsReviewCount()).isEqualTo(60);
         assertThat(result.getCategories()).containsExactly("genre:25");
-        assertThat(results.get(1).getIsbn13()).isEqualTo("9785171371036");
+        assertThat(parser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().title("Песчаные черви Дюны").build()).getFirst().getIsbn13())
+                .isEqualTo("9785171371036");
     }
 
     @Test

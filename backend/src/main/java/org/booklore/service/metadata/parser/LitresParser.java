@@ -8,6 +8,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
@@ -25,8 +26,10 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -117,9 +120,9 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             }
             titleQueries.addAll(titleVariants);
             for (String titleQuery : titleQueries) {
-                List<JsonNode> searchResults = withTitleLike(search(titleQuery), title);
+                List<JsonNode> searchResults = rankSearchResults(search(titleQuery), title, author);
                 if (!searchResults.isEmpty()) {
-                    results = filterRelevant(hydrate(searchResults, null), title, author);
+                    results = MatchRanking.rank(hydrate(searchResults, null), title, author);
                     if (!results.isEmpty()) {
                         break;
                     }
@@ -133,7 +136,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             for (String authorQuery : MetadataSearchUtils.authorVariants(author)) {
                 List<JsonNode> searchResults = search(authorQuery);
                 if (!searchResults.isEmpty()) {
-                    results = filterRelevant(hydrate(searchResults, null), null, author);
+                    results = MatchRanking.rank(hydrate(searchResults, null), null, author);
                     if (!results.isEmpty()) {
                         break;
                     }
@@ -151,46 +154,39 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
     }
 
     /**
-     * Drops search hits whose title already rules them out, so that details
-     * (one request per book) are fetched only for plausible matches. Hits
-     * without a title are kept and checked after hydration.
+     * Scores search hits by the title and authors they already carry, best
+     * first, so that details (one request per book) are fetched only for
+     * plausible matches: "Практика" by Наталья Самсонова no longer loads books
+     * by other Натальи. Hits without a title are kept last and checked after
+     * hydration.
      */
-    private List<JsonNode> withTitleLike(List<JsonNode> searchResults, String title) {
-        return searchResults.stream()
-                .filter(instance -> {
-                    String candidate = text(instance, "title");
-                    return candidate == null || MetadataSearchUtils.titleMatches(candidate, title, true);
-                })
-                .toList();
-    }
-
-    private List<BookMetadata> filterRelevant(List<BookMetadata> results, String title, String author) {
-        if (title != null) {
-            return results.stream()
-                    .filter(metadata -> MetadataSearchUtils.titleMatches(metadata.getTitle(), title, true))
-                    .filter(metadata -> author == null || authorMatches(metadata, author))
-                    .limit(MAX_RESULTS)
-                    .toList();
-        }
-        if (author != null) {
-            return results.stream()
-                    .filter(metadata -> authorMatches(metadata, author))
-                    .limit(MAX_RESULTS)
-                    .toList();
-        }
-        return results;
-    }
-
-    private boolean authorMatches(BookMetadata metadata, String author) {
-        if (metadata.getAuthors() == null) {
-            return false;
-        }
-        for (String variant : MetadataSearchUtils.authorVariants(author)) {
-            if (metadata.getAuthors().stream().anyMatch(name -> MetadataSearchUtils.matchesText(name, variant))) {
-                return true;
+    private List<JsonNode> rankSearchResults(List<JsonNode> searchResults, String title, String author) {
+        Map<String, JsonNode> byId = new LinkedHashMap<>();
+        List<BookMetadata> previews = new ArrayList<>();
+        List<JsonNode> untitled = new ArrayList<>();
+        for (JsonNode instance : searchResults) {
+            String id = text(instance, "id");
+            String candidateTitle = text(instance, "title");
+            if (id == null || byId.containsKey(id)) {
+                continue;
             }
+            if (candidateTitle == null) {
+                untitled.add(instance);
+                continue;
+            }
+            byId.put(id, instance);
+            previews.add(BookMetadata.builder()
+                    .litresId(id)
+                    .title(candidateTitle)
+                    .authors(extractAuthors(instance.path("persons")))
+                    .build());
         }
-        return false;
+        List<JsonNode> ranked = new ArrayList<>();
+        for (BookMetadata preview : MatchRanking.rankPreview(previews, title, author, true)) {
+            ranked.add(byId.get(preview.getLitresId()));
+        }
+        ranked.addAll(untitled);
+        return ranked;
     }
 
     private List<BookMetadata> hydrate(List<JsonNode> searchResults, String isbnToMatch) {

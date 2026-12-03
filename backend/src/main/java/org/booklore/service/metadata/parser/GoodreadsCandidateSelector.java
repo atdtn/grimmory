@@ -53,10 +53,9 @@ final class GoodreadsCandidateSelector {
      */
     static List<String> searchQueries(String title, String author) {
         Set<String> queries = new LinkedHashSet<>(MetadataSearchUtils.titleSearchVariants(title));
-        List<String> authors = MetadataSearchUtils.authorVariants(author);
-        if (!queries.isEmpty() && !authors.isEmpty()) {
-            String[] tokens = authors.getFirst().split(" ");
-            String surname = tokens[tokens.length - 1];
+        String surname = author == null ? "" : BookMatchScorer.surname(BookMatchScorer.splitAuthors(author).stream()
+                .findFirst().orElse(""));
+        if (!queries.isEmpty() && !surname.isEmpty()) {
             List<String> titles = new ArrayList<>(queries);
             queries.add(titles.getFirst() + " " + surname);
             queries.add(titles.getLast() + " " + surname);

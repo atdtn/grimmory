@@ -50,7 +50,8 @@ public final class BookMatchScorer {
             "(?:вич|вна|ична|инична|вны|вне|ich|ovna|evna|ichna)$");
     private static final Pattern COMPILATION = Pattern.compile(
             // "Избранное" (selected works) only as a whole word: "Избранница дракона" is a novel.
-            "\\s/\\s|сборник|собрание сочинений|(?:^|\\s)избранное(?:\\s|$)|трилоги|дилоги|тетралоги|пенталоги"
+            // "Том 9. Мастер и Маргарита": a volume of collected works.
+            "^\\s*том\\s+\\d+\\s*[.:]|\\s/\\s|сборник|собрание сочинений|(?:^|\\s)избранное(?:\\s|$)|трилоги|дилоги|тетралоги|пенталоги"
                     + "|омнибус|книги\\s+\\d+\\s*(?:[-–—]|и)\\s*\\d+|тома?\\s+\\d+\\s*[-–—]\\s*\\d+"
                     + "|графическ\\S* роман|графічн\\S* роман|комикс|аудиоспектакл|краткое содержание|пересказ"
                     + "|box(?:ed)? set|omnibus|collection|#\\d+\\s*[-–—]\\s*\\d+|graphic novel|\\bpart (?:one|two|three|\\d+)\\b"
@@ -240,17 +241,28 @@ public final class BookMatchScorer {
      * and starts with it. A single word is a pen name and is the key itself.
      */
     static String surnameKey(String author) {
-        String[] tokens = MetadataSearchUtils.normalizeText(author).split(" ");
+        return Transliteration.latinKey(surname(author));
+    }
+
+    /**
+     * The surname as written: the last word, or the first one when the name
+     * ends with a patronymic ("Гусейнова Ольга Вадимовна"). Empty for a blank name.
+     */
+    public static String surname(String author) {
+        String[] tokens = author == null ? new String[0] : author.replace(',', ' ').trim().split("\\s+");
         if (tokens.length == 0 || tokens[0].isBlank()) {
             return "";
         }
-        String surname = tokens.length >= 3 && PATRONYMIC.matcher(tokens[tokens.length - 1]).find()
-                ? tokens[0]
-                : tokens[tokens.length - 1];
-        return Transliteration.latinKey(surname);
+        return endsWithPatronymic(tokens) ? tokens[0] : tokens[tokens.length - 1];
     }
 
-    static List<String> splitAuthors(String author) {
+    /** "Герасимова Галина Васильевна": three or more words, the last one a patronymic. */
+    public static boolean endsWithPatronymic(String[] tokens) {
+        return tokens.length >= 3
+                && PATRONYMIC.matcher(MetadataSearchUtils.normalizeText(tokens[tokens.length - 1])).find();
+    }
+
+    public static List<String> splitAuthors(String author) {
         List<String> authors = new ArrayList<>();
         if (author == null) {
             return authors;
@@ -305,7 +317,7 @@ public final class BookMatchScorer {
 
     /**
      * Words of the title. Words of one or two letters ("по", "в", "и") are left
-     * out unless the title has nothing else: "По лезвию страсти" and "Химера по
+     * out, numbers are kept, unless the title has nothing else: "По лезвию страсти" and "Химера по
      * вызову" share only "по".
      */
     private static List<String> words(String value) {
@@ -314,7 +326,8 @@ public final class BookMatchScorer {
         for (String word : Transliteration.latinKey(value).split(" ")) {
             if (!word.isEmpty()) {
                 all.add(word);
-                if (word.length() > 2) {
+                // Numbers stay: "Чужой Мир 2. Ломая грани" is not "Чужой мир".
+                if (word.length() > 2 || Character.isDigit(word.charAt(0))) {
                     meaningful.add(word);
                 }
             }
