@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-12
 **Status:** Implemented
+**Updated:** 2026-12-03. Matching, HTTP, cache and refresh are shared with the
+other providers; see `2026-12-03-metadata-providers-shared-design.md`.
 
 ## Intent
 
@@ -17,8 +19,10 @@ and Fantasy Worlds architecture.
   `<script id="ng-state" type="application/json">`.
 - The detail page also has a JSON-LD `Book` block with `aggregateRating`,
   `description`, `datePublished`, `genre` and `image`.
-- Cloudflare fronts the site. Requests use browser headers, a per-parser cookie
-  jar, a one-second politeness interval, and retries on 403/429/5xx/challenge.
+- Cloudflare fronts the site. Requests use browser headers, a cookie jar, a
+  one-second politeness interval, and retries on 403/429/5xx and on the
+  Cloudflare check page, all through the shared `ScrapingHttpClient`. The check
+  page is recognised by "Just a moment...", `cf-chl` and `cf_chl_opt`.
 
 ## Decisions
 
@@ -27,12 +31,21 @@ and Fantasy Worlds architecture.
   required term, so a combined query such as "Дюна Фрэнк Герберт" returns zero
   even though "Дюна" returns results. The provider therefore queries the title
   (or the author when there is no title) and uses the author only to rank the
-  hydrated results.
+  hydrated results. Each title form from
+  `MetadataSearchUtils.titleSearchVariants` is tried in turn, so "Чужие крылья
+  [СИ]" is found as "Чужие крылья".
 - **The top search results are hydrated from the detail page.** Search exposes
-  the uploader as `author` and omits the average rating, publisher and cycle, so
-  the first three results are enriched with the detail page (bounded because of
-  the one-second politeness interval). If a detail fetch fails, the search data
-  is kept.
+  the uploader as `author` and omits the average rating, publisher and cycle.
+  The process (updated 2026-12-03):
+  1. Cards are scored by title only (`MatchRanking.rankPreview` with unreliable
+     authors).
+  2. The best three that can be the book are loaded from the detail page. A
+     refresh stops at the first one that scores 1.0.
+  3. The loaded books are ranked by title and real author.
+
+  If a detail fetch fails, the card is kept with the uploader as author. When
+  an author was searched for, such a card falls below the threshold and is
+  dropped. Without an author it can remain.
 - **Details read the book node from `ng-state` and use JSON-LD as fallback**
   (and for the average rating, which search results do not expose). Both the
   transfer-cache snake_case node and the page/card camelCase node are accepted.
@@ -60,8 +73,11 @@ and Fantasy Worlds architecture.
 
 ## Non-goals and known limitations
 
-- No Cloudflare bypass/proxy; if Cloudflare blocks the deployment IP, the
-  provider returns empty results rather than solving a challenge.
+- No Cloudflare bypass/proxy. If Cloudflare still shows its check page after
+  three attempts, the request ends with an ERROR "kept answering with a check
+  page" and the provider returns empty results. A search page without `ng-state`
+  or without the `items-books-…` list is logged as `layout changed?`. An empty
+  search has that list, empty.
 - No ISBN support (source limitation).
 - Search results do not include a series name or average rating; those require
   the detail page.

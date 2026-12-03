@@ -1,7 +1,9 @@
 # LitRes Metadata Provider — Design
 
 **Date:** 2026-11-10
-**Status:** Approved
+**Status:** Implemented
+**Updated:** 2026-12-03. Matching, HTTP, cache and refresh are shared with the
+other providers; see `2026-12-03-metadata-providers-shared-design.md`.
 
 ## Intent
 
@@ -53,7 +55,9 @@ Russian titles, translators, Russian genres/tags, series order and ISBNs.
 - Provider settings must be opt-in (disabled by default).
 - All logs/messages in English, following project style.
 - Requests must carry browser-like headers, timeouts, and retries on
-  403/429/5xx with backoff, honouring `Retry-After`.
+  403/429/5xx with backoff, honouring `Retry-After`. Since 2026-12-03 this is
+  done by the shared `ScrapingHttpClient`; an error status inside a 200 JSON
+  answer is retried the same way.
 - One Flyway migration, next free version (`V151`).
 
 ## Approaches Considered
@@ -105,9 +109,17 @@ Both endpoints return `{"status":200,"payload":{...}}`; errors use
 
 - Class name `LitresParser`, because every provider in this codebase uses the
   `*Parser` suffix; it *is* the `LitresProvider` conceptually.
-- Search first by exact ISBN (LitRes matches hyphenated ISBNs), then by
-  title + author, then by author alone. Each result is hydrated with the
-  details endpoint; limit 10 hydrated results.
+- Search order (updated 2026-12-03):
+  1. ISBN, raw and digits-only. A result is kept only if its ISBN matches.
+  2. The cleaned title + author, then each title form alone
+     (`MetadataSearchUtils.titleSearchVariants`).
+  3. Author variants, only when there is no title. "All books by this author"
+     is never returned for a specific title.
+- Search hits are scored by the title and persons they already carry
+  (`MatchRanking.rankPreview`). Only those that can be the book are loaded from
+  the details endpoint, up to 10. The loaded books are ranked again; a refresh
+  stops loading at the first one that scores 1.0. Before, every hit was loaded
+  and filtered afterwards.
 - Translator names are appended to `authors` (Douban precedent). Duplicates are
   removed while preserving order.
 - New persisted fields use the names `litresId`, `litresRating`,
@@ -115,10 +127,9 @@ Both endpoints return `{"status":200,"payload":{...}}`; errors use
   `litres_review_count` in SQL.
 - Settings: simple toggle, key `litres`, no options.
 - Litnet extension: add `MetadataProvider.Litnet`, a settings block, migration,
-  frontend descriptor, and a `LitnetParser`. The HTTP retry/request code lives
-  in `LitresParser` but is written as small private methods so it can be
-  extracted into a shared helper when the second Russian provider arrives.
-  No premature shared abstraction now.
+  frontend descriptor, and a `LitnetParser`. The HTTP retry/request code was
+  first kept in `LitresParser`. On 2026-12-03 it moved, with the copies in the
+  other providers, into the shared `ScrapingHttpClient`.
 - Coverage: unit tests use recorded JSON fixtures for search + details and
   verify disabled/empty-query/no-results/retry behavior. A manual live smoke
   test runs the three required queries against the real API.

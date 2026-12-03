@@ -2,6 +2,9 @@
 
 **Date:** 2026-11-12
 **Status:** Implemented
+**Updated:** 2026-12-03. Name variants now only build queries; whether a result
+is the book is decided by the shared match score, see
+`2026-12-03-metadata-providers-shared-design.md`.
 
 ## Problem
 
@@ -18,19 +21,33 @@ Books also carry ISBN in different forms. Fantasy Worlds stores
 ## Decisions
 
 - Added `MetadataSearchUtils` with:
-  - `authorVariants`: full name, first + last (drops patronymic), surname,
-    first name, and first + middle for reversed name orders.
+  - `authorVariants` (changed 2026-12-03). The variants are:
+    - the full name;
+    - first name + surname (drops the patronymic);
+    - for "Фамилия Имя Отчество" order, recognised by the patronymic, also
+      "Фамилия Имя";
+    - the surname.
+
+    The first name alone is no longer a variant: it returned large result
+    lists of other authors' books.
   - `isbnVariants`: raw and digits-only form (with `X` normalized).
+  - `titleSearchVariants` (added later). It gives the cleaned title, the title
+    without a volume number before the series separator, and the part after a
+    series prefix when it is meaningful on its own.
 - **Fantasy Worlds** tries a cascade of queries until something matches:
-  `title + author`, `title`, author variants, ISBN variants. Results are
-  filtered by normalized ISBN, then by title, then by author variants. This
-  fixes both the patronymic case and the ISBN format mismatch when a title is
-  available.
-- **LitRes** tries ISBN variants, then `title + author`, then `title`, then
-  author variants.
-- **Litnet** already searches by title when a title is present (its search does
-  not tolerate combined terms); for author-only searches it now tries author
-  variants. Author-based ranking also uses variants.
+  1. the cleaned title + author;
+  2. each title form alone;
+  3. author variants (only without a title);
+  4. ISBN variants.
+
+  Results whose normalized ISBN matches come first. The rest are ranked by the
+  shared match score; the old filters by title and by author variants were
+  removed on 2026-12-03.
+- **LitRes** tries ISBN variants, then the cleaned title + author, then each
+  title form. Author variants are tried only when there is no title.
+- **Litnet** searches each title form when a title is present (its search does
+  not tolerate combined terms). For author-only searches it tries author
+  variants. Ranking uses the shared match score.
 - ISBN-only searches against Fantasy Worlds still cannot succeed: the site's
   search index contains titles/authors/tags, not ISBNs. The provider therefore
   uses ISBN as a normalized filter whenever a title or author is supplied. This
