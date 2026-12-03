@@ -102,6 +102,15 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public List<BookMetadata> fetchMetadata(Book book, FetchMetadataRequest request) {
+        return find(book, request, false);
+    }
+
+    /**
+     * @param topOnly only the first result is needed (refresh): detail loading
+     *                stops at the first result that scores the maximum or has
+     *                the requested ISBN
+     */
+    private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("Labirint provider is disabled");
             return List.of();
@@ -120,17 +129,17 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
 
         List<BookMetadata> results = List.of();
         if (isbn != null) {
-            results = searchProducts(MetadataSearchUtils.isbnVariants(isbn), title, author, isbn);
+            results = searchProducts(MetadataSearchUtils.isbnVariants(isbn), title, author, isbn, topOnly);
         }
         // Product search ranks in-stock goods first and is fuzzy, so books that
         // are out of print often never appear in it. The author's catalogue page
         // lists every edition, so it is the reliable source when both a title
         // and an author are known.
         if (results.isEmpty() && title != null && author != null) {
-            results = searchAuthorCatalog(title, author, isbn != null);
+            results = searchAuthorCatalog(title, author, isbn != null, topOnly);
         }
         if (results.isEmpty()) {
-            results = searchProducts(buildSearchQueries(title, author, null), title, author, isbn);
+            results = searchProducts(buildSearchQueries(title, author, null), title, author, isbn, topOnly);
         }
 
         if (results.isEmpty()) {
@@ -144,7 +153,8 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         return results;
     }
 
-    private List<BookMetadata> searchProducts(List<String> queries, String title, String author, String isbn) {
+    private List<BookMetadata> searchProducts(List<String> queries, String title, String author, String isbn,
+                                              boolean topOnly) {
         List<BookMetadata> results = List.of();
         for (String query : queries) {
             List<BookMetadata> cards = search(query);
@@ -156,7 +166,10 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 continue;
             }
             List<BookMetadata> hydrated = hydrate(candidates,
-                    isbn != null ? MAX_RESULTS : MAX_HYDRATED_RESULTS);
+                    isbn != null ? MAX_RESULTS : MAX_HYDRATED_RESULTS,
+                    metadata -> topOnly && (isbn != null
+                            ? isbnMatches(metadata, isbn)
+                            : MatchRanking.isBestPossible(metadata, title, author)));
             if (isbn != null) {
                 List<BookMetadata> exact = hydrated.stream()
                         .filter(metadata -> isbnMatches(metadata, isbn))
@@ -184,7 +197,8 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
      * @param exactTitleOnly when an ISBN was supplied but no edition with that
      *                       ISBN exists, only an exact title is accepted
      */
-    private List<BookMetadata> searchAuthorCatalog(String title, String author, boolean exactTitleOnly) {
+    private List<BookMetadata> searchAuthorCatalog(String title, String author, boolean exactTitleOnly,
+                                                   boolean topOnly) {
         String wantedTitle = MetadataSearchUtils.cleanTitle(title);
         if (wantedTitle == null) {
             return List.of();
@@ -196,7 +210,8 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                     log.debug("Labirint author catalogue {} matched {} edition(s) of '{}'",
                             profileId, matches.size(), title);
                     List<BookMetadata> ranked = MatchRanking.rank(
-                            hydrate(matches.subList(0, Math.min(matches.size(), MAX_RESULTS)), MAX_HYDRATED_RESULTS),
+                            hydrate(matches.subList(0, Math.min(matches.size(), MAX_RESULTS)), MAX_HYDRATED_RESULTS,
+                                    metadata -> topOnly && MatchRanking.isBestPossible(metadata, title, author)),
                             title, author);
                     if (!ranked.isEmpty()) {
                         return ranked;
@@ -371,7 +386,11 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public BookMetadata fetchTopMetadata(Book book, FetchMetadataRequest request) {
-        List<BookMetadata> results = fetchMetadata(book, request);
+        BookMetadata stored = StoredIdLookup.load(book, BookMetadata::getLabirintId, this::fetchDetailedMetadata, "Labirint");
+        if (stored != null) {
+            return stored;
+        }
+        List<BookMetadata> results = find(book, request, true);
         return results.isEmpty() ? null : results.getFirst();
     }
 
@@ -496,13 +515,17 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 .build();
     }
 
-    private List<BookMetadata> hydrate(List<BookMetadata> cards, int hydrationLimit) {
+    private List<BookMetadata> hydrate(List<BookMetadata> cards, int hydrationLimit,
+                                       java.util.function.Predicate<BookMetadata> enough) {
         List<BookMetadata> results = new ArrayList<>(cards.size());
+        boolean stop = false;
         for (int i = 0; i < cards.size(); i++) {
             BookMetadata card = cards.get(i);
-            if (i < hydrationLimit && card.getLabirintId() != null) {
+            if (!stop && i < hydrationLimit && card.getLabirintId() != null) {
                 BookMetadata details = fetchDetailedMetadata(card.getLabirintId());
-                results.add(details != null ? merge(card, details) : card);
+                BookMetadata result = details != null ? merge(card, details) : card;
+                results.add(result);
+                stop = details != null && enough.test(result);
             } else {
                 results.add(card);
             }

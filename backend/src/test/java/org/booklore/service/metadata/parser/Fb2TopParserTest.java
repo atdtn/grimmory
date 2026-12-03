@@ -517,4 +517,62 @@ class Fb2TopParserTest {
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
+
+    private List<String> requestedUrls() throws Exception {
+        return mockingDetails(httpClient).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("send"))
+                .map(invocation -> ((HttpRequest) invocation.getArgument(0)).uri().toString())
+                .toList();
+    }
+
+    @Test
+    void fetchTopMetadata_loadsStoredIdWithoutSearching() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://fb2.top/master-i-margarita-66372", detailMasterHtml));
+        Book book = Book.builder().metadata(BookMetadata.builder()
+                .title("Мастер и Маргарита").fb2TopId("master-i-margarita-66372").build()).build();
+
+        BookMetadata result = parser.fetchTopMetadata(book,
+                FetchMetadataRequest.builder().title("Мастер и Маргарита").author("Михаил Булгаков").build());
+
+        assertThat(result.getFb2TopId()).isEqualTo("master-i-margarita-66372");
+        assertThat(requestedUrls()).noneMatch(url -> url.contains("/search"));
+    }
+
+    @Test
+    void fetchTopMetadata_searchesWhenStoredIdIsGone() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of(
+                "https://fb2.top/search", searchMasterHtml,
+                "https://fb2.top/master-i-margarita-66372", detailMasterHtml));
+        Book book = Book.builder().metadata(BookMetadata.builder()
+                .title("Мастер и Маргарита").fb2TopId("udalennaya-kniga-1").build()).build();
+
+        BookMetadata result = parser.fetchTopMetadata(book,
+                FetchMetadataRequest.builder().title("Мастер и Маргарита").author("Михаил Булгаков").build());
+
+        assertThat(result).isNotNull();
+        assertThat(requestedUrls()).anyMatch(url -> url.contains("/search"));
+    }
+
+    @Test
+    void fetchTopMetadata_stopsLoadingDetailsAtAnExactMatch() throws Exception {
+        mockSettings(true);
+        // Every card opens the same detail page: the first one is already an exact match.
+        when(httpClient.<String>send(any(HttpRequest.class), any())).thenAnswer(invocation -> {
+            String url = ((HttpRequest) invocation.getArgument(0)).uri().toString();
+            return response(200, url.contains("/search") ? searchMasterHtml : detailMasterHtml, Map.of());
+        });
+        FetchMetadataRequest request = FetchMetadataRequest.builder()
+                .title("Мастер и Маргарита").author("Михаил Булгаков").build();
+
+        BookMetadata top = parser.fetchTopMetadata(Book.builder().build(), request);
+        long detailsForTop = requestedUrls().stream().filter(url -> !url.contains("/search")).count();
+        List<BookMetadata> all = parser.fetchMetadata(Book.builder().build(), request);
+        long detailsForAll = requestedUrls().stream().filter(url -> !url.contains("/search")).count() - detailsForTop;
+
+        assertThat(detailsForTop).isEqualTo(1);
+        assertThat(detailsForAll).isGreaterThan(1);
+        assertThat(top.getTitle()).isEqualTo(all.getFirst().getTitle());
+    }
 }

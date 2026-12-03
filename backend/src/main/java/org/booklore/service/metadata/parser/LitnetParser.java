@@ -102,6 +102,14 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public List<BookMetadata> fetchMetadata(Book book, FetchMetadataRequest request) {
+        return find(book, request, false);
+    }
+
+    /**
+     * @param topOnly only the first result is needed (refresh): detail loading
+     *                stops at the first result that scores the maximum
+     */
+    private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("Litnet provider is disabled");
             return List.of();
@@ -127,7 +135,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
         // alone succeeds. Search by title first and use the author only for
         // ranking hydrated results.
         if (title != null) {
-            return fetchByTitle(title, author);
+            return fetchByTitle(title, author, topOnly);
         }
         return fetchByAuthor(author);
     }
@@ -138,7 +146,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
      * the uploader, not the author, so cards are ranked by title and the author
      * is checked on the hydrated details.
      */
-    private List<BookMetadata> fetchByTitle(String title, String author) {
+    private List<BookMetadata> fetchByTitle(String title, String author, boolean topOnly) {
         for (String query : MetadataSearchUtils.titleSearchVariants(title)) {
             List<BookMetadata> cards = search(query).stream()
                     .map(this::mapSearchBook)
@@ -150,7 +158,8 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             if (candidates.isEmpty()) {
                 continue;
             }
-            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates), title, author);
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates,
+                    metadata -> topOnly && MatchRanking.isBestPossible(metadata, title, author)), title, author);
             if (!hydrated.isEmpty()) {
                 log.info("Found {} Litnet results for query: {}", hydrated.size(), query);
                 return hydrated;
@@ -176,7 +185,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             }
             // Search results expose the uploader, so the real author is known
             // only after detail hydration.
-            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(mapped), null, author);
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(mapped, metadata -> false), null, author);
             if (!hydrated.isEmpty()) {
                 log.info("Found {} Litnet results for query: {}", hydrated.size(), authorQuery);
                 return hydrated;
@@ -186,13 +195,15 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
         return List.of();
     }
 
-    private List<BookMetadata> hydrate(List<BookMetadata> results) {
+    private List<BookMetadata> hydrate(List<BookMetadata> results, java.util.function.Predicate<BookMetadata> enough) {
         List<BookMetadata> hydrated = new ArrayList<>(results.size());
+        boolean stop = false;
         for (int i = 0; i < results.size(); i++) {
             BookMetadata result = results.get(i);
-            if (i < MAX_HYDRATED_RESULTS && result.getLitnetId() != null) {
+            if (!stop && i < MAX_HYDRATED_RESULTS && result.getLitnetId() != null) {
                 BookMetadata details = fetchDetailedMetadata(result.getLitnetId());
                 hydrated.add(details != null ? details : result);
+                stop = details != null && enough.test(details);
             } else {
                 hydrated.add(result);
             }
@@ -202,7 +213,11 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public BookMetadata fetchTopMetadata(Book book, FetchMetadataRequest request) {
-        List<BookMetadata> results = fetchMetadata(book, request);
+        BookMetadata stored = StoredIdLookup.load(book, BookMetadata::getLitnetId, this::fetchDetailedMetadata, "Litnet");
+        if (stored != null) {
+            return stored;
+        }
+        List<BookMetadata> results = find(book, request, true);
         return results.isEmpty() ? null : results.getFirst();
     }
 

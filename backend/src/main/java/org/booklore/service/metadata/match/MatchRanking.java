@@ -40,6 +40,20 @@ public final class MatchRanking {
         return rank(cards, title, author, true, authorsReliable);
     }
 
+    /**
+     * True when the result scores the maximum: nothing found later can rank
+     * above it, so a refresh, which uses only the first result, may stop
+     * loading further detail pages.
+     */
+    public static boolean isBestPossible(BookMetadata result, String title, String author) {
+        if (result == null || title == null || title.isBlank()) {
+            return false;
+        }
+        BookMatchScorer.MatchScore score = BookMatchScorer.score(title,
+                author == null || author.isBlank() ? null : author, result);
+        return score.total() >= 1.0 - 1e-9 && !score.compilation();
+    }
+
     private static List<BookMetadata> rank(List<BookMetadata> results, String title, String author,
                                            boolean preview, boolean authorsReliable) {
         if (results == null || results.isEmpty()) {

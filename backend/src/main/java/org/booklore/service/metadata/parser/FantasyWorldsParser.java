@@ -169,6 +169,10 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
 
     @Override
     public BookMetadata fetchTopMetadata(Book book, FetchMetadataRequest request) {
+        BookMetadata stored = StoredIdLookup.load(book, BookMetadata::getFantasyWorldsId, this::fetchDetailedMetadata, "Fantasy Worlds");
+        if (stored != null) {
+            return stored;
+        }
         List<BookMetadata> results = fetchMetadata(book, request);
         return results.isEmpty() ? null : results.getFirst();
     }

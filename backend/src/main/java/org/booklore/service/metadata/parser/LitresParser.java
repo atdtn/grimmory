@@ -79,6 +79,14 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public List<BookMetadata> fetchMetadata(Book book, FetchMetadataRequest request) {
+        return find(book, request, false);
+    }
+
+    /**
+     * @param topOnly only the first result is needed (refresh): detail loading
+     *                stops at the first result that scores the maximum
+     */
+    private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("LitRes provider is disabled");
             return List.of();
@@ -102,7 +110,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             for (String isbnQuery : MetadataSearchUtils.isbnVariants(isbn)) {
                 List<JsonNode> searchResults = search(isbnQuery);
                 if (!searchResults.isEmpty()) {
-                    results = hydrate(searchResults, isbn);
+                    results = hydrate(searchResults, isbn, metadata -> topOnly);
                     if (!results.isEmpty()) {
                         break;
                     }
@@ -122,7 +130,8 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             for (String titleQuery : titleQueries) {
                 List<JsonNode> searchResults = rankSearchResults(search(titleQuery), title, author);
                 if (!searchResults.isEmpty()) {
-                    results = MatchRanking.rank(hydrate(searchResults, null), title, author);
+                    results = MatchRanking.rank(hydrate(searchResults, null,
+                            metadata -> topOnly && MatchRanking.isBestPossible(metadata, title, author)), title, author);
                     if (!results.isEmpty()) {
                         break;
                     }
@@ -136,7 +145,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             for (String authorQuery : MetadataSearchUtils.authorVariants(author)) {
                 List<JsonNode> searchResults = search(authorQuery);
                 if (!searchResults.isEmpty()) {
-                    results = MatchRanking.rank(hydrate(searchResults, null), null, author);
+                    results = MatchRanking.rank(hydrate(searchResults, null, metadata -> false), null, author);
                     if (!results.isEmpty()) {
                         break;
                     }
@@ -189,7 +198,8 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
         return ranked;
     }
 
-    private List<BookMetadata> hydrate(List<JsonNode> searchResults, String isbnToMatch) {
+    private List<BookMetadata> hydrate(List<JsonNode> searchResults, String isbnToMatch,
+                                       java.util.function.Predicate<BookMetadata> enough) {
         List<BookMetadata> results = new ArrayList<>();
         Set<String> processedIds = new LinkedHashSet<>();
         for (JsonNode instance : searchResults) {
@@ -209,13 +219,20 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
                 continue;
             }
             results.add(metadata);
+            if (enough.test(metadata)) {
+                break;
+            }
         }
         return results;
     }
 
     @Override
     public BookMetadata fetchTopMetadata(Book book, FetchMetadataRequest request) {
-        List<BookMetadata> results = fetchMetadata(book, request);
+        BookMetadata stored = StoredIdLookup.load(book, BookMetadata::getLitresId, this::fetchDetailedMetadata, "LitRes");
+        if (stored != null) {
+            return stored;
+        }
+        List<BookMetadata> results = find(book, request, true);
         return results.isEmpty() ? null : results.getFirst();
     }
 

@@ -430,4 +430,16 @@ class LitresParserTest {
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
+
+    @Test
+    void fetchTopMetadata_loadsStoredIdWithoutSearching() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://api.litres.ru/foundation/api/arts/55339991", detailDuneJson));
+        Book book = Book.builder().metadata(BookMetadata.builder().title("Дюна").litresId("55339991").build()).build();
+
+        BookMetadata result = parser.fetchTopMetadata(book, FetchMetadataRequest.builder().title("Дюна").build());
+
+        assertThat(result.getLitresId()).isEqualTo("55339991");
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+    }
 }

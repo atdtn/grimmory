@@ -129,6 +129,14 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public List<BookMetadata> fetchMetadata(Book book, FetchMetadataRequest request) {
+        return find(book, request, false);
+    }
+
+    /**
+     * @param topOnly only the first result is needed (refresh): detail loading
+     *                stops at the first result that scores the maximum
+     */
+    private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("FB2.top provider is disabled");
             return List.of();
@@ -170,7 +178,8 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             // A search card and its detail page can name different editions:
             // the card "Нечаянные крылья" opens "Единственный дракон. Книги 1 и 2".
             // The detail title is what gets saved, so it is scored again.
-            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates), title, author);
+            List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates,
+                    metadata -> topOnly && MatchRanking.isBestPossible(metadata, title, author)), title, author);
             if (hydrated.isEmpty()) {
                 continue;
             }
@@ -185,7 +194,11 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public BookMetadata fetchTopMetadata(Book book, FetchMetadataRequest request) {
-        List<BookMetadata> results = fetchMetadata(book, request);
+        BookMetadata stored = StoredIdLookup.load(book, BookMetadata::getFb2TopId, this::fetchDetailedMetadata, "FB2.top");
+        if (stored != null) {
+            return stored;
+        }
+        List<BookMetadata> results = find(book, request, true);
         return results.isEmpty() ? null : results.getFirst();
     }
 
@@ -297,13 +310,16 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 .build();
     }
 
-    private List<BookMetadata> hydrate(List<BookMetadata> cards) {
+    private List<BookMetadata> hydrate(List<BookMetadata> cards, java.util.function.Predicate<BookMetadata> enough) {
         List<BookMetadata> results = new ArrayList<>(cards.size());
+        boolean stop = false;
         for (int i = 0; i < cards.size(); i++) {
             BookMetadata card = cards.get(i);
-            if (i < MAX_HYDRATED_RESULTS && card.getFb2TopId() != null) {
+            if (!stop && i < MAX_HYDRATED_RESULTS && card.getFb2TopId() != null) {
                 BookMetadata details = fetchDetailedMetadata(card.getFb2TopId());
-                results.add(details != null ? merge(card, details) : card);
+                BookMetadata result = details != null ? merge(card, details) : card;
+                results.add(result);
+                stop = details != null && enough.test(result);
             } else {
                 results.add(card);
             }

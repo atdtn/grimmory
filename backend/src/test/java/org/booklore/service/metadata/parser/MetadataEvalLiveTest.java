@@ -43,6 +43,8 @@ import static org.mockito.Mockito.when;
  *   <li>{@code EVAL_PAUSE_MS} — pause between books on one site (default 10000).</li>
  *   <li>{@code EVAL_LIMIT}, {@code EVAL_FW_LIMIT} — number of books (default 40 / 25; Fantasy Worlds
  *       waits 10 s between its own requests).</li>
+ *   <li>{@code EVAL_TOP=search|stored} — call {@code fetchTopMetadata} as a refresh does; with
+ *       {@code stored} the book carries its expected provider ID.</li>
  *   <li>{@code EVAL_GOODREADS_ISBN=true} — also run {@link #goodreadsIsbn()} over
  *       {@code metadata-eval/goodreads-isbn.json}; {@code EVAL_ISBN_PAUSE_MS} (default 3000).</li>
  * </ul>
@@ -84,10 +86,24 @@ class MetadataEvalLiveTest {
                     int requests0 = client.requests.get();
                     int errors0 = client.non200.get();
                     long t0 = System.currentTimeMillis();
+                    JsonNode expected0 = book.path("expected").path(provider.key());
                     List<BookMetadata> results;
                     try {
-                        results = provider.parser().fetchMetadata(Book.builder().build(),
-                                FetchMetadataRequest.builder().title(title).author(author).build());
+                        FetchMetadataRequest request = FetchMetadataRequest.builder().title(title).author(author).build();
+                        String top = env("EVAL_TOP", "");
+                        if (top.isEmpty()) {
+                            results = provider.parser().fetchMetadata(Book.builder().build(), request);
+                        } else {
+                            // As a refresh calls it; "stored" also gives the book its expected ID.
+                            BookMetadata.BookMetadataBuilder metadata = BookMetadata.builder().title(title)
+                                    .authors(List.of(author));
+                            if (top.equals("stored") && expected0.isArray() && !expected0.isEmpty()) {
+                                storeId(metadata, provider.key(), expected0.get(0).asText());
+                            }
+                            BookMetadata result = provider.parser().fetchTopMetadata(
+                                    Book.builder().metadata(metadata.build()).build(), request);
+                            results = result == null ? List.of() : List.of(result);
+                        }
                     } catch (Exception e) {
                         client.log("EXCEPTION " + e);
                         results = List.of();
@@ -176,6 +192,109 @@ class MetadataEvalLiveTest {
             if (!sleep(pause)) {
                 return;
             }
+        }
+    }
+
+    /**
+     * For books with a known ID: what {@code fetchDetailedMetadata(id)} returns
+     * compared with the search result for the same book, field by field. Shows
+     * what a refresh by stored ID would lose. {@code EVAL_STORED_ID=true},
+     * {@code EVAL_STORED_ID_LIMIT} books per provider (default 6).
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "EVAL_STORED_ID", matches = "true")
+    void detailsByIdAgainstSearchResult() throws Exception {
+        JsonNode books = OM.readTree(resource("metadata-eval/books.json"));
+        int limit = Integer.parseInt(env("EVAL_STORED_ID_LIMIT", "6"));
+        long pause = Long.parseLong(env("EVAL_PAUSE_MS", "10000"));
+        StringBuilder report = new StringBuilder();
+        List<Thread> threads = new ArrayList<>();
+        for (Provider provider : providers()) {
+            Thread thread = new Thread(() -> {
+                StringBuilder lines = new StringBuilder();
+                int done = 0;
+                for (int i = 0; i < books.size() && done < limit; i++) {
+                    JsonNode book = books.get(i);
+                    JsonNode expected = book.path("expected").path(provider.key());
+                    if (!expected.isArray()) {
+                        continue;
+                    }
+                    List<BookMetadata> results;
+                    try {
+                        results = provider.parser().fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder()
+                                .title(book.path("title").asText()).author(book.path("author").asText()).build());
+                    } catch (Exception e) {
+                        results = List.of();
+                    }
+                    BookMetadata fromSearch = results.isEmpty() ? null : results.getFirst();
+                    if (fromSearch == null) {
+                        continue;
+                    }
+                    String id = provider.id().apply(fromSearch);
+                    sleep(pause);
+                    BookMetadata byId = provider.parser() instanceof DetailedMetadataProvider detailed
+                            ? detailed.fetchDetailedMetadata(id) : null;
+                    lines.append(provider.key()).append(' ').append(id).append(' ').append(fromSearch.getTitle())
+                            .append('\n').append(differences(fromSearch, byId));
+                    done++;
+                    sleep(pause);
+                }
+                synchronized (report) {
+                    report.append(lines);
+                }
+            }, provider.key());
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        System.out.println(report);
+        write("eval-stored-id.txt", report.toString());
+    }
+
+    /** Fields the search result has that the by-ID result lacks or has differently. */
+    static String differences(BookMetadata fromSearch, BookMetadata byId) {
+        if (byId == null) {
+            return "    by id: null\n";
+        }
+        StringBuilder out = new StringBuilder();
+        for (java.lang.reflect.Method getter : BookMetadata.class.getMethods()) {
+            if (!getter.getName().startsWith("get") || getter.getParameterCount() > 0
+                    || getter.getName().endsWith("Locked") || getter.getName().equals("getClass")) {
+                continue;
+            }
+            try {
+                Object searched = getter.invoke(fromSearch);
+                Object loaded = getter.invoke(byId);
+                if (searched == null || (searched instanceof java.util.Collection<?> c && c.isEmpty())) {
+                    continue;
+                }
+                if (!java.util.Objects.equals(String.valueOf(searched), String.valueOf(loaded))) {
+                    out.append("    ").append(getter.getName().substring(3)).append(": search=")
+                            .append(abbreviate(searched)).append(" | byId=").append(abbreviate(loaded)).append('\n');
+                }
+            } catch (ReflectiveOperationException e) {
+                out.append("    ").append(getter.getName()).append(": ").append(e).append('\n');
+            }
+        }
+        return out.length() == 0 ? "    same\n" : out.toString();
+    }
+
+    private static String abbreviate(Object value) {
+        String text = String.valueOf(value);
+        return text.length() > 80 ? text.substring(0, 80) + "…" : text;
+    }
+
+    private static void storeId(BookMetadata.BookMetadataBuilder metadata, String provider, String id) {
+        switch (provider) {
+            case "litres" -> metadata.litresId(id);
+            case "fb2top" -> metadata.fb2TopId(id);
+            case "fantasyworlds" -> metadata.fantasyWorldsId(id);
+            case "litnet" -> metadata.litnetId(id);
+            case "labirint" -> metadata.labirintId(id);
+            case "goodreads" -> metadata.goodreadsId(id);
+            default -> throw new IllegalArgumentException(provider);
         }
     }
 
