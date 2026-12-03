@@ -1351,4 +1351,40 @@ class MetadataRefreshServiceTest {
             assertThat(result).isEmpty();
         }
     }
+
+    @Test
+    void refreshFetchesFromProvidersBetweenTransactions() {
+        MetadataRefreshOptions options = MetadataRefreshOptions.builder()
+                .reviewBeforeApply(true)
+                .fieldOptions(MetadataRefreshOptions.FieldOptions.builder()
+                        .title(MetadataRefreshOptions.FieldProvider.builder().p1(MetadataProvider.Litres).build())
+                        .build())
+                .build();
+        when(appSettingService.getAppSettings()).thenReturn(AppSettings.builder()
+                .defaultMetadataRefreshOptions(options).build());
+        BookParser parser = mock(BookParser.class);
+        when(parser.isEnabled()).thenReturn(true);
+        when(parserMap.get(MetadataProvider.Litres)).thenReturn(parser);
+        BookEntity entity = BookEntity.builder().id(1L)
+                .metadata(org.booklore.model.entity.BookMetadataEntity.builder().title("Книга").build())
+                .build();
+        when(bookRepository.findAllWithMetadataByIds(Set.of(1L))).thenReturn(List.of(entity));
+        when(bookMapper.toBook(entity)).thenReturn(Book.builder().id(1L)
+                .metadata(BookMetadata.builder().title("Книга").build()).build());
+        when(transactionManager.getTransaction(any()))
+                .thenAnswer(invocation -> new org.springframework.transaction.support.SimpleTransactionStatus());
+
+        service.refreshMetadata(MetadataRefreshRequest.builder()
+                .refreshType(MetadataRefreshRequest.RefreshType.BOOKS)
+                .bookIds(Set.of(1L))
+                .refreshOptions(options)
+                .build(), "job-1");
+
+        var order = inOrder(transactionManager, parser);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(transactionManager).commit(any());
+        order.verify(parser).fetchTopMetadata(any(), any());
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(transactionManager).commit(any());
+    }
 }

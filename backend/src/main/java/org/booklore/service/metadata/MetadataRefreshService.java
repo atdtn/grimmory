@@ -111,7 +111,9 @@ public class MetadataRefreshService {
                 }
 
                 int finalCompletedCount = completedCount;
-                txTemplate.execute(status -> {
+                // Provider requests can take minutes per book, so they run between two
+                // short transactions: read what to fetch, then write what was found.
+                PendingRefresh pending = txTemplate.execute(status -> {
                     BookEntity book = bookRepository.findAllWithMetadataByIds(Collections.singleton(bookId))
                             .stream().findFirst()
                             .orElseThrow(() -> ApiError.BOOK_NOT_FOUND.createException(bookId));
@@ -137,34 +139,8 @@ public class MetadataRefreshService {
                         }
 
                         reportProgressIfNeeded(task, jobId, finalCompletedCount, totalBooks, book, isReviewMode);
-                        Map<MetadataProvider, BookMetadata> metadataMap = fetchMetadataForBook(providers, book);
-                        if (providers.contains(GoodReads)) {
-                            try {
-                                Thread.sleep(ThreadLocalRandom.current().nextLong(500, 1500));
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                status.setRollbackOnly();
-                                return null;
-                            }
-                        }
-                        BookMetadata fetched = null;
-                        boolean bookReviewMode = false;
-                        if (refreshOptions != null) {
-                            fetched = buildFetchMetadata(bookMapper.toBook(book).getMetadata(), book.getId(), refreshOptions, metadataMap);
-                            bookReviewMode = Boolean.TRUE.equals(refreshOptions.getReviewBeforeApply());
-                        }
-
-                        if (bookReviewMode) {
-                            saveProposal(task, book.getId(), fetched);
-                        } else {
-                            // Use the replaceMode from options - allows user to control whether to replace existing or only fill missing
-                            MetadataReplaceMode replaceMode = refreshOptions.getReplaceMode() != null 
-                                    ? refreshOptions.getReplaceMode() 
-                                    : MetadataReplaceMode.REPLACE_MISSING;
-                            updateBookMetadata(book, fetched, refreshOptions.isRefreshCovers(), refreshOptions.isMergeCategories(), replaceMode);
-                        }
-
-                        sendBatchProgressNotification(jobId, finalCompletedCount + 1, totalBooks, "Processed: " + book.getMetadata().getTitle(), MetadataFetchTaskStatus.IN_PROGRESS, bookReviewMode);
+                        return new PendingRefresh(bookMapper.toBook(book), getBookIdentifier(book),
+                                book.getMetadata().getTitle(), refreshOptions, providers);
                     } catch (Exception e) {
                         if (Thread.currentThread().isInterrupted()) {
                             log.info("Processing interrupted for book: {}", getBookIdentifier(book));
@@ -177,6 +153,48 @@ public class MetadataRefreshService {
                     bookRepository.saveAndFlush(book);
                     return null;
                 });
+
+                Map<MetadataProvider, BookMetadata> metadataMap =
+                        pending == null ? null : fetchOutsideTransaction(pending, jobId, finalCompletedCount, totalBooks, isReviewMode);
+
+                if (metadataMap != null) {
+                    txTemplate.execute(status -> {
+                        BookEntity book = bookRepository.findAllWithMetadataByIds(Collections.singleton(bookId))
+                                .stream().findFirst()
+                                .orElseThrow(() -> ApiError.BOOK_NOT_FOUND.createException(bookId));
+                        MetadataRefreshOptions refreshOptions = pending.refreshOptions();
+                        try {
+                            BookMetadata fetched = null;
+                            boolean bookReviewMode = false;
+                            if (refreshOptions != null) {
+                                fetched = buildFetchMetadata(bookMapper.toBook(book).getMetadata(), book.getId(), refreshOptions, metadataMap);
+                                bookReviewMode = Boolean.TRUE.equals(refreshOptions.getReviewBeforeApply());
+                            }
+
+                            if (bookReviewMode) {
+                                saveProposal(task, book.getId(), fetched);
+                            } else {
+                                // Use the replaceMode from options - allows user to control whether to replace existing or only fill missing
+                                MetadataReplaceMode replaceMode = refreshOptions.getReplaceMode() != null 
+                                        ? refreshOptions.getReplaceMode() 
+                                        : MetadataReplaceMode.REPLACE_MISSING;
+                                updateBookMetadata(book, fetched, refreshOptions.isRefreshCovers(), refreshOptions.isMergeCategories(), replaceMode);
+                            }
+
+                            sendBatchProgressNotification(jobId, finalCompletedCount + 1, totalBooks, "Processed: " + book.getMetadata().getTitle(), MetadataFetchTaskStatus.IN_PROGRESS, bookReviewMode);
+                        } catch (Exception e) {
+                            if (Thread.currentThread().isInterrupted()) {
+                                log.info("Processing interrupted for book: {}", getBookIdentifier(book));
+                                status.setRollbackOnly();
+                                return null;
+                            }
+                            log.error("Metadata update failed for book: {}", getBookIdentifier(book), e);
+                            sendBatchProgressNotification(jobId, finalCompletedCount, totalBooks, String.format("Failed to process: %s - %s", book.getMetadata().getTitle(), e.getMessage()), MetadataFetchTaskStatus.ERROR, isReviewMode);
+                        }
+                        bookRepository.saveAndFlush(book);
+                        return null;
+                    });
+                }
                 completedCount++;
             }
 
@@ -200,6 +218,34 @@ public class MetadataRefreshService {
             int totalBooksForError = bookIds != null ? bookIds.size() : 0;
             sendBatchProgressNotification(jobId, 0, totalBooksForError, "Fatal error during metadata refresh: " + fatal.getMessage(), MetadataFetchTaskStatus.ERROR, false);
             throw fatal;
+        }
+    }
+
+    private record PendingRefresh(Book book, String identifier, String title,
+                                  MetadataRefreshOptions refreshOptions, List<MetadataProvider> providers) {
+    }
+
+    /** The providers' results for the book, or null when fetching failed or was interrupted. */
+    private Map<MetadataProvider, BookMetadata> fetchOutsideTransaction(PendingRefresh pending, String jobId,
+                                                                        int completedCount, int totalBooks, boolean isReviewMode) {
+        try {
+            Map<MetadataProvider, BookMetadata> metadataMap = fetchMetadataForBook(pending.providers(), pending.book());
+            if (pending.providers().contains(GoodReads)) {
+                Thread.sleep(ThreadLocalRandom.current().nextLong(500, 1500));
+            }
+            return metadataMap;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.info("Processing interrupted for book: {}", pending.identifier());
+            return null;
+        } catch (Exception e) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.info("Processing interrupted for book: {}", pending.identifier());
+                return null;
+            }
+            log.error("Metadata update failed for book: {}", pending.identifier(), e);
+            sendBatchProgressNotification(jobId, completedCount, totalBooks, String.format("Failed to process: %s - %s", pending.title(), e.getMessage()), MetadataFetchTaskStatus.ERROR, isReviewMode);
+            return null;
         }
     }
 
