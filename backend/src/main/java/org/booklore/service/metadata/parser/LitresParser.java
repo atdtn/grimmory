@@ -1,6 +1,5 @@
 package org.booklore.service.metadata.parser;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
@@ -8,6 +7,8 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
@@ -16,11 +17,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -43,7 +40,6 @@ import java.util.regex.Pattern;
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class LitresParser implements BookParser, DetailedMetadataProvider {
 
     private static final String API_BASE = "https://api.litres.ru/foundation/api";
@@ -54,15 +50,31 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     private static final int CONNECTION_TIMEOUT_SECONDS = 15;
-    private static final int MAX_RETRIES = 3;
     private static final int MAX_RESULTS = 10;
-    private static final long MAX_RETRY_DELAY_MS = 30_000L;
     private static final Pattern NUMERIC_ID_PATTERN = Pattern.compile("\\d+");
     private static final Pattern ISBN_SEPARATOR_PATTERN = Pattern.compile("[^0-9Xx]");
 
     private final ObjectMapper objectMapper;
     private final AppSettingService appSettingService;
-    private final HttpClient httpClient;
+    private final ScrapingHttpClient http;
+    private final HostPolicy policy;
+
+    public LitresParser(ObjectMapper objectMapper, AppSettingService appSettingService, HttpClient httpClient) {
+        this.objectMapper = objectMapper;
+        this.appSettingService = appSettingService;
+        this.http = new ScrapingHttpClient(httpClient);
+        this.policy = HostPolicy.builder()
+                .name("LitRes")
+                .timeout(Duration.ofSeconds(CONNECTION_TIMEOUT_SECONDS))
+                .headers(Map.of(
+                        "User-Agent", USER_AGENT,
+                        "Accept", "application/json",
+                        "Accept-Language", "ru-RU,ru;q=0.9",
+                        "Referer", SITE_BASE + "/"))
+                // The API can answer HTTP 200 with its own error status in the body.
+                .retryBody(body -> isRetryable(apiStatus(body)))
+                .build();
+    }
 
     private Optional<MetadataProviderSettings.Litres> getSettings() {
         var appSettings = appSettingService.getAppSettings();
@@ -456,116 +468,36 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
     }
 
     private JsonNode get(String url) {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(CONNECTION_TIMEOUT_SECONDS))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .header("Accept-Language", "ru-RU,ru;q=0.9")
-                .header("Referer", SITE_BASE + "/")
-                .GET()
-                .build();
-
-        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                HttpResponse<String> response = httpClient.send(
-                        request,
-                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-                );
-                int status = response.statusCode();
-
-                if (status >= 200 && status < 300) {
-                    JsonNode root;
-                    try {
-                        root = objectMapper.readTree(response.body());
-                    } catch (RuntimeException e) {
-                        log.error("Failed to parse LitRes JSON response from {}", url, e);
-                        return null;
-                    }
-
-                    int apiStatus = root.path("status").asInt(200);
-                    if (apiStatus >= 200 && apiStatus < 300) {
-                        return root;
-                    }
-                    if (isRetryable(apiStatus) && attempt < MAX_RETRIES) {
-                        long delay = retryDelayMillis(response, attempt);
-                        log.warn("LitRes API returned status {} (attempt {}/{}), retrying in {} ms",
-                                apiStatus, attempt, MAX_RETRIES, delay);
-                        if (!sleep(delay)) {
-                            return null;
-                        }
-                        continue;
-                    }
-
-                    log.error("LitRes API returned status {} for {}", apiStatus, url);
-                    return null;
-                }
-                if (status == 404) {
-                    log.debug("LitRes resource not found: {}", url);
-                    return null;
-                }
-                if (isRetryable(status) && attempt < MAX_RETRIES) {
-                    long delay = retryDelayMillis(response, attempt);
-                    log.warn("LitRes request failed with status {} (attempt {}/{}), retrying in {} ms",
-                            status, attempt, MAX_RETRIES, delay);
-                    if (!sleep(delay)) {
-                        return null;
-                    }
-                    continue;
-                }
-
-                log.error("LitRes request failed with status {} for {}", status, url);
-                return null;
-            } catch (IOException e) {
-                if (attempt < MAX_RETRIES) {
-                    log.warn("LitRes request failed (attempt {}/{}): {}", attempt, MAX_RETRIES, e.getMessage());
-                    if (!sleep(1000L * attempt)) {
-                        return null;
-                    }
-                } else {
-                    log.error("Failed to query LitRes after {} attempts", MAX_RETRIES, e);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("LitRes request interrupted");
-                return null;
-            }
+        String body = http.getBody(policy, url, Map.of());
+        if (body == null) {
+            return null;
         }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(body);
+        } catch (RuntimeException e) {
+            log.error("Failed to parse LitRes JSON response from {}", url, e);
+            return null;
+        }
+        int apiStatus = root.path("status").asInt(200);
+        if (apiStatus >= 200 && apiStatus < 300) {
+            return root;
+        }
+        log.error("LitRes API returned status {} for {}", apiStatus, url);
         return null;
     }
 
-    private boolean isRetryable(int status) {
-        return status == 403 || status == 429 || status >= 500;
-    }
-
-    private long retryDelayMillis(HttpResponse<String> response, int attempt) {
-        return Math.min(MAX_RETRY_DELAY_MS,
-                retryAfterMillis(response).orElse(1000L * attempt));
-    }
-
-    private Optional<Long> retryAfterMillis(HttpResponse<String> response) {
-        return response.headers()
-                .firstValue("Retry-After")
-                .map(value -> {
-                    try {
-                        return Math.max(0L, Long.parseLong(value.trim()) * 1000L);
-                    } catch (NumberFormatException e) {
-                        return null;
-                    }
-                });
-    }
-
-    private boolean sleep(long millis) {
-        if (millis <= 0) {
-            return true;
-        }
+    /** The status the API puts in a JSON body; 200 when there is none or the body is not JSON. */
+    private int apiStatus(String body) {
         try {
-            Thread.sleep(millis);
-            return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
+            return objectMapper.readTree(body).path("status").asInt(200);
+        } catch (RuntimeException e) {
+            return 200;
         }
+    }
+
+    private static boolean isRetryable(int status) {
+        return status == 403 || status == 429 || status >= 500;
     }
 
     private static String searchQuery(String title, String author, String isbn) {

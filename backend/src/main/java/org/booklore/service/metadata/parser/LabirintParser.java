@@ -7,6 +7,8 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -14,12 +16,8 @@ import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -51,11 +49,9 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final int REQUEST_TIMEOUT_SECONDS = 20;
-    private static final int MAX_RETRIES = 3;
     private static final int MAX_RESULTS = 10;
     private static final int MAX_HYDRATED_RESULTS = 3;
     private static final long DEFAULT_REQUEST_INTERVAL_MS = 1_000L;
-    private static final long MAX_RETRY_DELAY_MS = 30_000L;
     private static final int MAX_AUTHOR_PROFILES = 2;
     private static final int MAX_AUTHOR_PAGES = 5;
     private static final int TITLE_EXACT = 2;
@@ -69,10 +65,8 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
     private static final Pattern DIGITS_PATTERN = Pattern.compile("\\d+");
 
     private final AppSettingService appSettingService;
-    private final HttpClient httpClient;
-    private final long requestIntervalMs;
-    private final Map<String, String> cookies = new LinkedHashMap<>();
-    private long nextRequestAt;
+    private final ScrapingHttpClient http;
+    private final HostPolicy policy;
 
     @Autowired
     public LabirintParser(AppSettingService appSettingService, HttpClient httpClient) {
@@ -83,8 +77,18 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                    HttpClient httpClient,
                    long requestIntervalMs) {
         this.appSettingService = appSettingService;
-        this.httpClient = httpClient;
-        this.requestIntervalMs = Math.max(0L, requestIntervalMs);
+        this.http = new ScrapingHttpClient(httpClient);
+        this.policy = HostPolicy.builder()
+                .name("Labirint")
+                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+                .minIntervalMs(Math.max(0L, requestIntervalMs))
+                .headers(Map.of(
+                        "User-Agent", USER_AGENT,
+                        "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language", "ru-RU,ru;q=0.9",
+                        "Referer", SITE_BASE + "/"))
+                .cookies(true)
+                .build();
     }
 
     private Optional<MetadataProviderSettings.Labirint> getSettings() {
@@ -819,140 +823,7 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
     }
 
     private String getHtml(String url) {
-        return executeRequest(url);
-    }
-
-    private synchronized String executeRequest(String url) {
-        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                if (!waitForRequestInterval()) {
-                    return null;
-                }
-                HttpRequest request = buildRequest(url);
-                HttpResponse<String> response;
-                try {
-                    response = httpClient.send(
-                            request,
-                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-                    );
-                } finally {
-                    markRequestFinished();
-                }
-                storeCookies(response);
-                int status = response.statusCode();
-                if (status >= 200 && status < 300) {
-                    return response.body();
-                }
-                if (status == 404) {
-                    log.debug("Labirint resource not found: {}", url);
-                    return null;
-                }
-                if (isRetryable(status) && attempt < MAX_RETRIES) {
-                    long delay = retryDelayMillis(response, attempt);
-                    log.warn("Labirint request failed with status {} (attempt {}/{}), retrying in {} ms",
-                            status, attempt, MAX_RETRIES, delay);
-                    if (!sleep(delay)) {
-                        return null;
-                    }
-                    continue;
-                }
-                log.error("Labirint request failed with status {} for {}", status, url);
-                return null;
-            } catch (IOException e) {
-                if (attempt < MAX_RETRIES) {
-                    log.warn("Labirint request failed (attempt {}/{}): {}", attempt, MAX_RETRIES, e.getMessage());
-                    if (!sleep(1000L * attempt)) {
-                        return null;
-                    }
-                } else {
-                    log.error("Failed to query Labirint after {} attempts", MAX_RETRIES, e);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("Labirint request interrupted");
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private HttpRequest buildRequest(String url) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "ru-RU,ru;q=0.9")
-                .header("Referer", SITE_BASE + "/");
-        if (!cookies.isEmpty()) {
-            builder.header("Cookie", cookieHeader());
-        }
-        return builder.GET().build();
-    }
-
-    private boolean waitForRequestInterval() {
-        if (requestIntervalMs <= 0) {
-            return true;
-        }
-        long now = System.currentTimeMillis();
-        return now >= nextRequestAt || sleep(nextRequestAt - now);
-    }
-
-    private void markRequestFinished() {
-        if (requestIntervalMs > 0) {
-            nextRequestAt = System.currentTimeMillis() + requestIntervalMs;
-        }
-    }
-
-    private long retryDelayMillis(HttpResponse<String> response, int attempt) {
-        return Math.min(MAX_RETRY_DELAY_MS,
-                response.headers().firstValue("Retry-After")
-                        .map(value -> {
-                            try {
-                                return Math.max(0L, Long.parseLong(value.trim()) * 1000L);
-                            } catch (NumberFormatException e) {
-                                return null;
-                            }
-                        })
-                        .orElse(1000L * attempt));
-    }
-
-    private boolean isRetryable(int status) {
-        return status == 403 || status == 429 || status >= 500;
-    }
-
-    private void storeCookies(HttpResponse<String> response) {
-        if (response.headers() == null) {
-            return;
-        }
-        for (String header : response.headers().allValues("Set-Cookie")) {
-            int separator = header.indexOf(';');
-            String pair = separator >= 0 ? header.substring(0, separator) : header;
-            int equals = pair.indexOf('=');
-            if (equals > 0) {
-                cookies.put(pair.substring(0, equals).trim(), pair.substring(equals + 1).trim());
-            }
-        }
-    }
-
-    private String cookieHeader() {
-        return cookies.entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .reduce((left, right) -> left + "; " + right)
-                .orElse("");
-    }
-
-    private boolean sleep(long millis) {
-        if (millis <= 0) {
-            return true;
-        }
-        try {
-            Thread.sleep(millis);
-            return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+        return http.getBody(policy, url, Map.of());
     }
 
     private static String text(Element element) {

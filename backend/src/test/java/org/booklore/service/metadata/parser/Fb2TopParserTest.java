@@ -415,16 +415,6 @@ class Fb2TopParserTest {
     }
 
     @Test
-    void retryDelayHonoursHttpDateRetryAfter() {
-        String retryAfter = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
-                .format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(2));
-
-        assertThat(Fb2TopParser.retryDelayMillis(retryAfter, 1))
-                .isBetween(1_000L, 2_500L);
-        assertThat(Fb2TopParser.retryDelayMillis("not-a-date", 2)).isEqualTo(2_000L);
-    }
-
-    @Test
     void fetchDetailedMetadata_ignoresPlaceholderCover() throws Exception {
         mockSettings(true);
         mockHttp(Map.of("https://fb2.top/master-i-margarita-66372", detailNoposterHtml));

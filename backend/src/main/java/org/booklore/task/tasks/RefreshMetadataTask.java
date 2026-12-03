@@ -8,6 +8,7 @@ import org.booklore.model.dto.request.TaskCreateRequest;
 import org.booklore.model.dto.response.TaskCreateResponse;
 import org.booklore.model.enums.TaskType;
 import org.booklore.service.metadata.MetadataRefreshService;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.task.TaskStatus;
 import org.springframework.stereotype.Component;
 
@@ -46,7 +47,8 @@ public class RefreshMetadataTask implements Task {
         long startTime = System.currentTimeMillis();
         log.info("{}: Task started. TaskId: {}, Options: {}", getTaskType(), taskId, refreshRequest);
 
-        metadataRefreshService.refreshMetadata(refreshRequest, taskId);
+        // Provider requests of the refresh let a user's manual search go first.
+        ScrapingHttpClient.runInBackground(() -> metadataRefreshService.refreshMetadata(refreshRequest, taskId));
 
         long endTime = System.currentTimeMillis();
         log.info("{}: Task completed. Duration: {} ms", getTaskType(), endTime - startTime);

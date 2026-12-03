@@ -12,33 +12,29 @@ import org.booklore.model.dto.BookReview;
 import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.util.BookUtils;
 import org.booklore.util.LanguageNormalizer;
-import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import tools.jackson.core.type.TypeReference;
 
-import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 
 @Slf4j
 @Service
-@AllArgsConstructor
 public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private static final TypeReference<List<GoodreadsAutocompleteEntry>> AUTOCOMPLETE_RESPONSE_TYPE = new TypeReference<>() {};
 
@@ -100,9 +96,32 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private static final Set<String> GENERIC_GENRES = Set.of("Fiction", "Audiobook", "Classics", "Novels", "Literature");
     private static final Pattern FIRST_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
 
-    private final HttpClient httpClient;
+    private final ScrapingHttpClient http;
+    private final HostPolicy sitePolicy;
+    private final HostPolicy graphqlPolicy;
     private final AppSettingService appSettingService;
     private final ObjectMapper objectMapper;
+
+    public GoodReadsParser(HttpClient httpClient, AppSettingService appSettingService, ObjectMapper objectMapper) {
+        this.http = new ScrapingHttpClient(httpClient);
+        // 403 is not repeated: GraphQL answers it when the API key is refused.
+        IntPredicate retryStatus = status -> status == 429 || status >= 500;
+        this.sitePolicy = HostPolicy.builder()
+                .name("Goodreads")
+                .timeout(REQUEST_TIMEOUT)
+                .minIntervalMs(1_000L)
+                .retryStatus(retryStatus)
+                .build();
+        this.graphqlPolicy = HostPolicy.builder()
+                .name("Goodreads GraphQL")
+                .timeout(REQUEST_TIMEOUT)
+                .minIntervalMs(500L)
+                .jitterMs(1_000L)
+                .retryStatus(retryStatus)
+                .build();
+        this.appSettingService = appSettingService;
+        this.objectMapper = objectMapper;
+    }
 
     private record TitleInfo(String title, String subtitle) {}
 
@@ -237,9 +256,6 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                         if (metadata != null) {
                             sink.next(metadata);
                         }
-                        Thread.sleep(ThreadLocalRandom.current().nextLong(500, 1501));
-                    } catch (InterruptedException e) {
-                        throw e;
                     } catch (Exception e) {
                         log.error("Error fetching metadata for book: {}", goodreadsId, e);
                     }
@@ -260,13 +276,11 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
         return parseBookDetails(bookNode, goodreadsId);
     }
 
-    private String resolveIsbn(String isbn) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(BASE_ISBN_URL + isbn))
-                .timeout(REQUEST_TIMEOUT)
-                .GET()
-                .build();
-        HttpResponse<Void> response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+    private String resolveIsbn(String isbn) {
+        ScrapingHttpClient.Response response = http.get(sitePolicy, BASE_ISBN_URL + isbn, Map.of());
+        if (response == null || response.uri() == null) {
+            return null;
+        }
         String path = response.uri().getPath();
         var goodreadsIdMatcher = PATTERN_PATH_GOODREADS_ID.matcher(path);
         if (!goodreadsIdMatcher.matches()) {
@@ -287,22 +301,18 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                     .put("query", GRAPHQL_QUERY);
             String requestBody = payload.toString();
 
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(GRAPHQL_ENDPOINT))
-                    .timeout(REQUEST_TIMEOUT)
-                    .header("x-api-key", API_KEY)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() == 401 || response.statusCode() == 403) {
-                log.warn("Goodreads GraphQL refused the API key (HTTP {}); the key in GoodReadsParser may have been rotated",
-                        response.statusCode());
+            ScrapingHttpClient.Response response =
+                    http.postJson(graphqlPolicy, GRAPHQL_ENDPOINT, requestBody, Map.of("x-api-key", API_KEY));
+            if (response == null) {
+                return null;
             }
-            if (response.statusCode() < 200 || response.statusCode() > 399) {
+            if (response.status() == 401 || response.status() == 403) {
+                log.warn("Goodreads GraphQL refused the API key (HTTP {}); the key in GoodReadsParser may have been rotated",
+                        response.status());
+            }
+            if (response.status() < 200 || response.status() > 399) {
                 String errorBody = response.body();
-                log.error("GraphQL request failed with status: {}, body: {}", response.statusCode(),
+                log.error("GraphQL request failed with status: {}, body: {}", response.status(),
                         errorBody != null ? errorBody.substring(0, Math.min(errorBody.length(), 500)) : "null");
                 return null;
             }
@@ -614,7 +624,6 @@ return;
                     AUTOCOMPLETE_RESPONSE_TYPE
             );
 
-            Thread.sleep(Duration.ofSeconds(1));
             return records.stream()
                     .filter(Objects::nonNull)
                     .map(r -> r.bookId)
@@ -640,7 +649,6 @@ return;
             List<GoodreadsCandidateSelector.Candidate> candidates = new ArrayList<>();
             try {
                 List<GoodreadsAutocompleteEntry> records = fetchJson(generateSearchUrl(query), AUTOCOMPLETE_RESPONSE_TYPE);
-                Thread.sleep(Duration.ofSeconds(1));
                 for (GoodreadsAutocompleteEntry entry : records == null ? List.<GoodreadsAutocompleteEntry>of() : records) {
                     if (entry != null) {
                         candidates.add(new GoodreadsCandidateSelector.Candidate(entry.bookId(), entry.workId(),
@@ -685,26 +693,14 @@ return;
     }
 
     private <T> T fetchJson(String url, TypeReference<T> typeReference) throws InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(REQUEST_TIMEOUT)
-                .GET()
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
-            if (response.statusCode() < 200 || response.statusCode() > 399) {
-                log.error("GoodReads request failed with status code: {}", response.statusCode());
-                throw new RuntimeException("Failed to query GoodReads");
-            }
-
-            return objectMapper.readValue(response.body(), typeReference);
-        } catch (InterruptedException e) {
-            throw e;
-        } catch (IOException e) {
-            log.error("GoodReads request failed", e);
-            throw new RuntimeException(e);
+        ScrapingHttpClient.Response response = http.get(sitePolicy, url, Map.of());
+        if (response == null && Thread.interrupted()) {
+            throw new InterruptedException();
         }
+        if (response == null || response.status() < 200 || response.status() > 399) {
+            log.error("GoodReads request failed with status code: {}", response == null ? "none" : response.status());
+            throw new RuntimeException("Failed to query GoodReads");
+        }
+        return objectMapper.readValue(response.body(), typeReference);
     }
 }

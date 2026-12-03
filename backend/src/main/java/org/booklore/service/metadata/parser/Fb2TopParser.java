@@ -7,6 +7,8 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
@@ -15,12 +17,8 @@ import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -51,18 +49,15 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final int REQUEST_TIMEOUT_SECONDS = 20;
-    private static final int MAX_RETRIES = 3;
     private static final int MAX_RESULTS = 10;
     private static final int MAX_HYDRATED_RESULTS = 3;
     private static final long DEFAULT_REQUEST_INTERVAL_MS = 1_000L;
-    private static final long MAX_RETRY_DELAY_MS = 30_000L;
     private static final Pattern ITEM_ID_PATTERN =
             Pattern.compile("[a-z0-9][a-z0-9_-]*-\\d+", Pattern.CASE_INSENSITIVE);
     /**
      * The site answers cookie-less requests with a 503 interstitial whose
      * inline script sets {@code rg_h} and {@code rg_e}. Those cookies are not
      * sent as {@code Set-Cookie} headers, so they have to be read from the body.
-     * Values are replayed as request headers, so control characters are rejected.
      */
     private static final Pattern CHALLENGE_COOKIE_PATTERN = Pattern.compile(
             "document\\.cookie\\s*=\\s*['\"](rg_[a-z]+)=([^'\";\\r\\n]+)", Pattern.CASE_INSENSITIVE);
@@ -80,11 +75,9 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private static final long[] DEFAULT_RATE_LIMIT_WAITS_MS = {20_000L, 40_000L};
 
     private final AppSettingService appSettingService;
-    private final HttpClient httpClient;
-    private final long requestIntervalMs;
+    private final ScrapingHttpClient http;
+    private final HostPolicy policy;
     private final long[] rateLimitWaitsMs;
-    private final Map<String, String> cookies = new LinkedHashMap<>();
-    private long nextRequestAt;
 
     @Autowired
     public Fb2TopParser(AppSettingService appSettingService, HttpClient httpClient) {
@@ -102,8 +95,19 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                  long requestIntervalMs,
                  long[] rateLimitWaitsMs) {
         this.appSettingService = appSettingService;
-        this.httpClient = httpClient;
-        this.requestIntervalMs = Math.max(0L, requestIntervalMs);
+        this.http = new ScrapingHttpClient(httpClient);
+        this.policy = HostPolicy.builder()
+                .name("FB2.top")
+                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+                .minIntervalMs(Math.max(0L, requestIntervalMs))
+                .headers(Map.of(
+                        "User-Agent", USER_AGENT,
+                        "Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language", "ru-RU,ru;q=0.9",
+                        "Referer", SITE_BASE + "/"))
+                .cookies(true)
+                .challengeCookies(Fb2TopParser::challengeCookies)
+                .build();
         this.rateLimitWaitsMs = rateLimitWaitsMs.clone();
     }
 
@@ -251,9 +255,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 throw new SearchLimitedException();
             }
             log.info("FB2.top search limit reached, repeating \"{}\" in {} ms", query, rateLimitWaitsMs[attempt]);
-            if (!sleep(rateLimitWaitsMs[attempt])) {
-                return List.of();
-            }
+            http.pause(url, rateLimitWaitsMs[attempt]);
             html = getHtml(url);
         }
         if (html == null || html.isBlank()) {
@@ -527,194 +529,19 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     }
 
     private String getHtml(String url) {
-        return executeRequest(url);
+        return http.getBody(policy, url, Map.of());
     }
 
-    private synchronized String executeRequest(String url) {
-        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                if (!waitForRequestInterval()) {
-                    return null;
-                }
-                HttpRequest request = buildRequest(url);
-                HttpResponse<String> response;
-                try {
-                    response = httpClient.send(
-                            request,
-                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-                    );
-                } finally {
-                    markRequestFinished();
-                }
-                storeCookies(response);
-                int status = response.statusCode();
-                if (status >= 200 && status < 300) {
-                    return response.body();
-                }
-                if (applyChallengeCookies(response.body())) {
-                    log.debug("FB2.top returned a session challenge, retrying with its cookies");
-                    if (attempt < MAX_RETRIES) {
-                        continue;
-                    }
-                }
-                if (status == 404) {
-                    log.debug("FB2.top resource not found: {}", url);
-                    return null;
-                }
-                if (isRetryable(status) && attempt < MAX_RETRIES) {
-                    long delay = retryDelayMillis(response, attempt);
-                    log.warn("FB2.top request failed with status {} (attempt {}/{}), retrying in {} ms",
-                            status, attempt, MAX_RETRIES, delay);
-                    if (!sleep(delay)) {
-                        return null;
-                    }
-                    continue;
-                }
-                log.error("FB2.top request failed with status {} for {}", status, url);
-                return null;
-            } catch (IOException e) {
-                if (attempt < MAX_RETRIES) {
-                    log.warn("FB2.top request failed (attempt {}/{}): {}", attempt, MAX_RETRIES, e.getMessage());
-                    if (!sleep(1000L * attempt)) {
-                        return null;
-                    }
-                } else {
-                    log.error("Failed to query FB2.top after {} attempts", MAX_RETRIES, e);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("FB2.top request interrupted");
-                return null;
-            }
+    private static Map<String, String> challengeCookies(String body) {
+        if (!body.toLowerCase(java.util.Locale.ROOT).contains("rg_")) {
+            return Map.of();
         }
-        return null;
-    }
-
-    private HttpRequest buildRequest(String url) {
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "ru-RU,ru;q=0.9")
-                .header("Referer", SITE_BASE + "/");
-        if (!cookies.isEmpty()) {
-            builder.header("Cookie", cookieHeader());
-        }
-        return builder.GET().build();
-    }
-
-    private boolean waitForRequestInterval() {
-        if (requestIntervalMs <= 0) {
-            return true;
-        }
-        long now = System.currentTimeMillis();
-        return now >= nextRequestAt || sleep(nextRequestAt - now);
-    }
-
-    private void markRequestFinished() {
-        if (requestIntervalMs > 0) {
-            nextRequestAt = System.currentTimeMillis() + requestIntervalMs;
-        }
-    }
-
-    private long retryDelayMillis(HttpResponse<String> response, int attempt) {
-        return Math.min(MAX_RETRY_DELAY_MS,
-                response.headers().firstValue("Retry-After")
-                        .map(value -> retryDelayMillis(value, attempt))
-                        .orElse(1000L * attempt));
-    }
-
-    /**
-     * Parses both forms allowed by RFC 9110: delay-seconds and HTTP-date.
-     */
-    static long retryDelayMillis(String retryAfter, int attempt) {
-        long fallback = 1000L * attempt;
-        if (retryAfter == null || retryAfter.isBlank()) {
-            return fallback;
-        }
-        try {
-            return Math.max(0L, Long.parseLong(retryAfter.trim()) * 1000L);
-        } catch (NumberFormatException ignored) {
-            // Fall through to the HTTP-date form.
-        }
-        try {
-            java.time.ZonedDateTime retryAt = java.time.ZonedDateTime.parse(
-                    retryAfter.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
-            return Math.max(0L, Duration.between(
-                    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC), retryAt).toMillis());
-        } catch (RuntimeException e) {
-            return fallback;
-        }
-    }
-
-    private boolean isRetryable(int status) {
-        return status == 403 || status == 429 || status >= 500;
-    }
-
-    private boolean applyChallengeCookies(String body) {
-        if (body == null || body.isBlank()
-                || !body.toLowerCase(java.util.Locale.ROOT).contains("rg_")) {
-            return false;
-        }
+        Map<String, String> cookies = new LinkedHashMap<>();
         Matcher matcher = CHALLENGE_COOKIE_PATTERN.matcher(body);
-        boolean changed = false;
         while (matcher.find()) {
-            String name = matcher.group(1);
-            String value = matcher.group(2).trim();
-            if (isHeaderSafe(value) && !value.equals(cookies.get(name))) {
-                cookies.put(name, value);
-                changed = true;
-            }
+            cookies.put(matcher.group(1), matcher.group(2).trim());
         }
-        return changed;
-    }
-
-    private static boolean isHeaderSafe(String value) {
-        if (value.isEmpty()) {
-            return false;
-        }
-        for (int i = 0; i < value.length(); i++) {
-            char character = value.charAt(i);
-            if (character <= 0x20 || character == 0x7f) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private void storeCookies(HttpResponse<String> response) {
-        if (response.headers() == null) {
-            return;
-        }
-        for (String header : response.headers().allValues("Set-Cookie")) {
-            int separator = header.indexOf(';');
-            String pair = separator >= 0 ? header.substring(0, separator) : header;
-            int equals = pair.indexOf('=');
-            if (equals > 0) {
-                cookies.put(pair.substring(0, equals).trim(), pair.substring(equals + 1).trim());
-            }
-        }
-    }
-
-    private String cookieHeader() {
-        return cookies.entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .reduce((left, right) -> left + "; " + right)
-                .orElse("");
-    }
-
-    private boolean sleep(long millis) {
-        if (millis <= 0) {
-            return true;
-        }
-        try {
-            Thread.sleep(millis);
-            return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+        return cookies;
     }
 
     private static String elementResource(Element element) {

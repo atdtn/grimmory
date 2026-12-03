@@ -7,6 +7,8 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
@@ -18,17 +20,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -55,10 +54,8 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final int REQUEST_TIMEOUT_SECONDS = 15;
-    private static final int MAX_RETRIES = 3;
     private static final int MAX_RESULTS = 10;
     private static final long DEFAULT_CRAWL_DELAY_MS = 10_000L;
-    private static final long MAX_RETRY_DELAY_MS = 30_000L;
     private static final Pattern NUMERIC_ID_PATTERN = Pattern.compile("\\d+");
     private static final Pattern ISBN_SEPARATOR_PATTERN = Pattern.compile("[^0-9Xx]");
     private static final Pattern RATIO_PATTERN = Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*/\\s*(\\d+)");
@@ -68,9 +65,8 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
 
     private final ObjectMapper objectMapper;
     private final AppSettingService appSettingService;
-    private final HttpClient httpClient;
-    private final long crawlDelayMs;
-    private long nextRequestAt;
+    private final ScrapingHttpClient http;
+    private final HostPolicy policy;
 
     @Autowired
     public FantasyWorldsParser(ObjectMapper objectMapper,
@@ -85,8 +81,17 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
                         long crawlDelayMs) {
         this.objectMapper = objectMapper;
         this.appSettingService = appSettingService;
-        this.httpClient = httpClient;
-        this.crawlDelayMs = Math.max(0L, crawlDelayMs);
+        this.http = new ScrapingHttpClient(httpClient);
+        // The Crawl-delay is measured from the end of a response to the next request.
+        this.policy = HostPolicy.builder()
+                .name("Fantasy Worlds")
+                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
+                .minIntervalMs(Math.max(0L, crawlDelayMs))
+                .headers(Map.of(
+                        "User-Agent", USER_AGENT,
+                        "Accept-Language", "ru-RU,ru;q=0.9",
+                        "Referer", SITE_BASE + "/"))
+                .build();
     }
 
     private Optional<MetadataProviderSettings.FantasyWorlds> getSettings() {
@@ -485,116 +490,8 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
         return executeRequest(url, "text/html");
     }
 
-    private synchronized String executeRequest(String url, String accept) {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", accept)
-                .header("Accept-Language", "ru-RU,ru;q=0.9")
-                .header("Referer", SITE_BASE + "/")
-                .GET()
-                .build();
-
-        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-            try {
-                if (!waitForCrawlDelay()) {
-                    return null;
-                }
-                HttpResponse<String> response;
-                try {
-                    response = httpClient.send(
-                            request,
-                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
-                    );
-                } finally {
-                    markRequestFinished();
-                }
-                int status = response.statusCode();
-                if (status >= 200 && status < 300) {
-                    return response.body();
-                }
-                if (status == 404) {
-                    log.debug("Fantasy Worlds resource not found: {}", url);
-                    return null;
-                }
-                if (isRetryable(status) && attempt < MAX_RETRIES) {
-                    long delay = retryDelayMillis(response, attempt);
-                    log.warn("Fantasy Worlds request failed with status {} (attempt {}/{}), retrying in {} ms",
-                            status, attempt, MAX_RETRIES, delay);
-                    if (!sleep(delay)) {
-                        return null;
-                    }
-                    continue;
-                }
-
-                log.error("Fantasy Worlds request failed with status {} for {}", status, url);
-                return null;
-            } catch (IOException e) {
-                if (attempt < MAX_RETRIES) {
-                    log.warn("Fantasy Worlds request failed (attempt {}/{}): {}",
-                            attempt, MAX_RETRIES, e.getMessage());
-                    if (!sleep(1000L * attempt)) {
-                        return null;
-                    }
-                } else {
-                    log.error("Failed to query Fantasy Worlds after {} attempts", MAX_RETRIES, e);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("Fantasy Worlds request interrupted");
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private boolean waitForCrawlDelay() {
-        if (crawlDelayMs <= 0) {
-            return true;
-        }
-        long now = System.currentTimeMillis();
-        return now >= nextRequestAt || sleep(nextRequestAt - now);
-    }
-
-    /**
-     * Starts the Crawl-delay window when the request completes, so the pause is
-     * measured response-to-next-request rather than request-to-request.
-     */
-    private void markRequestFinished() {
-        if (crawlDelayMs > 0) {
-            nextRequestAt = System.currentTimeMillis() + crawlDelayMs;
-        }
-    }
-
-    private long retryDelayMillis(HttpResponse<String> response, int attempt) {
-        return Math.min(MAX_RETRY_DELAY_MS,
-                response.headers().firstValue("Retry-After")
-                        .map(value -> {
-                            try {
-                                return Math.max(0L, Long.parseLong(value.trim()) * 1000L);
-                            } catch (NumberFormatException e) {
-                                return null;
-                            }
-                        })
-                        .orElse(1000L * attempt));
-    }
-
-    private boolean isRetryable(int status) {
-        return status == 403 || status == 429 || status >= 500;
-    }
-
-    private boolean sleep(long millis) {
-        if (millis <= 0) {
-            return true;
-        }
-        try {
-            Thread.sleep(millis);
-            return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
+    private String executeRequest(String url, String accept) {
+        return http.getBody(policy, url, Map.of("Accept", accept));
     }
 
     private String stripHtml(String html) {

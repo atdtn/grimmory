@@ -341,4 +341,27 @@ public class GoodReadsParserTest {
         assertThat(result.getSeriesName()).isEqualTo("Конгрегация");
         assertThat(result.getSeriesNumber()).isEqualTo(1f);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void graphqlTooManyRequestsIsRetried() throws Exception {
+        mockSettings(true);
+        HttpResponse<String> tooMany = getMockResponse(429, "");
+        HttpResponse<String> ok = getMockResponse(200, exampleGraphqlResponseFixture);
+        when(httpClient.<String>send(argThat(r -> r != null && r.uri().toString().startsWith(GRAPHQL_URL)), any()))
+                .thenReturn(tooMany, ok);
+
+        BookMetadata metadata = parser.fetchDetailedMetadata("41817486");
+
+        assertThat(metadata).isNotNull();
+        assertThat(requestsTo(GRAPHQL_URL)).isEqualTo(2);
+    }
+
+    @Test
+    void graphqlRefusedKeyIsNotRetried() throws Exception {
+        mockHttpClientResponse(GRAPHQL_URL, 403, "{\"message\":\"Forbidden\"}");
+
+        assertThat(parser.fetchDetailedMetadata("41817486")).isNull();
+        assertThat(requestsTo(GRAPHQL_URL)).isEqualTo(1);
+    }
 }
