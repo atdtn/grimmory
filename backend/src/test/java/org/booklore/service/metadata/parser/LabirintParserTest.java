@@ -1,5 +1,7 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
+import org.booklore.service.metadata.LogCapture;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -468,5 +470,33 @@ class LabirintParserTest {
             assertThat(stream).as("Fixture %s must exist", path).isNotNull();
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    @Test
+    void searchPageWithoutCardsIsReportedUnlessItCountsZeroGoods() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://www.labirint.ru/search/",
+                "<html><body><div id=\"rubric-tab\" data-goods_count=\"0\"></div></body></html>"));
+        try (LogCapture logs = new LogCapture(LabirintParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+            assertThat(logs.messages(Level.WARN)).noneMatch(message -> message.contains("layout changed?"));
+        }
+
+        mockHttp(Map.of("https://www.labirint.ru/search/", "<html><body>new layout</body></html>"));
+        try (LogCapture logs = new LogCapture(LabirintParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+            assertThat(logs.messages(Level.WARN)).anyMatch(message -> message.contains("layout changed?"));
+        }
+    }
+
+    @Test
+    void seriesNumberIsTakenFromTheTitleOnlyAfterTheSeriesName() {
+        assertThat(LabirintParser.seriesNumberFromTitle("Истинные для повелителей нагов. Книга 2",
+                "Истинные для повелителей нагов")).isEqualTo(2f);
+        assertThat(LabirintParser.seriesNumberFromTitle("Хроники Нарнии: том 3", "Хроники Нарнии")).isEqualTo(3f);
+        // A publisher's series says nothing about the book's place in its cycle.
+        assertThat(LabirintParser.seriesNumberFromTitle("Чужой мир. Книга 2", "Колдовские миры")).isNull();
+        assertThat(LabirintParser.seriesNumberFromTitle("Чужой мир. Книга 2", null)).isNull();
+        assertThat(LabirintParser.seriesNumberFromTitle("Хроники Нарнии", "Хроники Нарнии")).isNull();
     }
 }

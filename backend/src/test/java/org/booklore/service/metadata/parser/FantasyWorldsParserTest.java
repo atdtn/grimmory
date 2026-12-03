@@ -1,5 +1,7 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
+import org.booklore.service.metadata.LogCapture;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -176,7 +178,8 @@ class FantasyWorldsParserTest {
         assertThat(result.getFantasyWorldsRating()).isEqualTo(4.8);
         assertThat(result.getFantasyWorldsReviewCount()).isEqualTo(58);
         assertThat(result.getLanguage()).isEqualTo("ru");
-        assertThat(result.getCategories()).containsExactly("genre:1");
+        // The site gives only a genre number; no table of names exists, so no category is written.
+        assertThat(result.getCategories()).isNullOrEmpty();
     }
 
     @Test
@@ -202,7 +205,7 @@ class FantasyWorldsParserTest {
         assertThat(result.getPublishedDate()).isEqualTo(LocalDate.of(1985, 1, 1));
         assertThat(result.getFantasyWorldsRating()).isEqualTo(4.6);
         assertThat(result.getFantasyWorldsReviewCount()).isEqualTo(60);
-        assertThat(result.getCategories()).containsExactly("genre:25");
+        assertThat(result.getCategories()).isNullOrEmpty();
         assertThat(parser.fetchMetadata(Book.builder().build(),
                 FetchMetadataRequest.builder().title("Песчаные черви Дюны").build()).getFirst().getIsbn13())
                 .isEqualTo("9785171371036");
@@ -417,6 +420,18 @@ class FantasyWorldsParserTest {
         try (InputStream stream = getClass().getClassLoader().getResourceAsStream(path)) {
             assertThat(stream).as("Fixture %s must exist", path).isNotNull();
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void searchResponseWithoutBooksListIsReported() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://fantasy-worlds.org/search.json", "{\"items\":[]}"));
+
+        try (LogCapture logs = new LogCapture(FantasyWorldsParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+
+            assertThat(logs.messages(Level.WARN)).anyMatch(message -> message.contains("API changed?"));
         }
     }
 }

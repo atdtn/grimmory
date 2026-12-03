@@ -10,11 +10,13 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +53,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final int REQUEST_TIMEOUT_SECONDS = 20;
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final int MAX_RESULTS = 10;
     private static final int MAX_HYDRATED_RESULTS = 3;
     private static final long DEFAULT_REQUEST_INTERVAL_MS = 1_000L;
@@ -72,6 +76,8 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
      * 16 s later worked again, detail pages were not limited.
      */
     private static final String RATE_LIMIT_MARKER = "Слишком много запросов";
+    /** "По запросу «…» ничего не найдено." — a search without results (checked 2026-12-03). */
+    private static final String NOTHING_FOUND_MARKER = "ничего не найдено";
     /** Waits before repeating a limited search; together the minute the page asks for. */
     private static final long[] DEFAULT_RATE_LIMIT_WAITS_MS = {20_000L, 40_000L};
 
@@ -80,7 +86,21 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private final HostPolicy policy;
     private final long[] rateLimitWaitsMs;
 
+    /**
+     * The site often does not accept connections (72 connect timeouts in the
+     * application log), so it gets its own client with a short connect timeout
+     * instead of the shared one's 10 s.
+     */
     @Autowired
+    public Fb2TopParser(AppSettingService appSettingService, ProviderResponseCache cache) {
+        this(appSettingService, HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_2)
+                .connectTimeout(CONNECT_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .build(), cache);
+    }
+
     public Fb2TopParser(AppSettingService appSettingService, HttpClient httpClient, ProviderResponseCache cache) {
         this(appSettingService, httpClient, DEFAULT_REQUEST_INTERVAL_MS, DEFAULT_RATE_LIMIT_WAITS_MS, cache);
     }
@@ -156,6 +176,14 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
      *                stops at the first result that scores the maximum
      */
     private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
+        List<BookMetadata> results = findResults(book, request, topOnly);
+        if (isEnabled()) {
+            MatchLog.results(log, "FB2.top", request, results);
+        }
+        return results;
+    }
+
+    private List<BookMetadata> findResults(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("FB2.top provider is disabled");
             return List.of();
@@ -175,8 +203,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             return List.of();
         }
 
-        log.info("Fetching FB2.top metadata for book: {}",
-                book != null ? book.getTitle() : title);
+        MatchLog.fetching(log, "FB2.top", title, author, request.getIsbn());
 
         for (String query : buildSearchQueries(title, author)) {
             List<BookMetadata> found;
@@ -202,11 +229,11 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             if (hydrated.isEmpty()) {
                 continue;
             }
-            log.info("Found {} FB2.top results for query: {}", hydrated.size(), query);
+            log.debug("Found {} FB2.top results for query: {}", hydrated.size(), query);
             return hydrated;
         }
 
-        log.info("No FB2.top results found for query: {}",
+        log.debug("No FB2.top results found for query: {}",
                 title != null ? title : author);
         return List.of();
     }
@@ -238,7 +265,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
         try {
             BookMetadata metadata = parseDetails(Jsoup.parse(html), id);
             if (metadata == null) {
-                log.warn("FB2.top details page contained no recognizable title for {}", url);
+                log.warn("FB2.top details page has no title, layout changed? {}", url);
             }
             return metadata;
         } catch (RuntimeException e) {
@@ -280,7 +307,11 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
         Document document = Jsoup.parse(html);
         List<BookMetadata> results = new ArrayList<>();
         Set<String> seenIds = new LinkedHashSet<>();
-        for (Element card : document.select("div.book-card")) {
+        Elements cards = document.select("div.book-card");
+        if (cards.isEmpty() && !html.contains(NOTHING_FOUND_MARKER)) {
+            log.warn("FB2.top search page has neither book cards nor \"{}\", layout changed? {}", NOTHING_FOUND_MARKER, url);
+        }
+        for (Element card : cards) {
             BookMetadata metadata = mapSearchCard(card);
             if (metadata != null && seenIds.add(metadata.getFb2TopId())) {
                 results.add(metadata);

@@ -10,6 +10,7 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
@@ -108,6 +109,14 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
      *                stops at the first result that scores the maximum
      */
     private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
+        List<BookMetadata> results = findResults(book, request, topOnly);
+        if (isEnabled()) {
+            MatchLog.results(log, "LitRes", request, results);
+        }
+        return results;
+    }
+
+    private List<BookMetadata> findResults(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("LitRes provider is disabled");
             return List.of();
@@ -122,7 +131,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             return List.of();
         }
 
-        log.info("Fetching LitRes metadata for book: {}", book != null ? book.getTitle() : title);
+        MatchLog.fetching(log, "LitRes", title, author, request.getIsbn());
 
         List<BookMetadata> results = List.of();
 
@@ -175,11 +184,11 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
         }
 
         if (results.isEmpty()) {
-            log.info("No LitRes results found for query: {}", searchQuery(title, author, isbn));
+            log.debug("No LitRes results found for query: {}", searchQuery(title, author, isbn));
             return List.of();
         }
 
-        log.info("Found {} LitRes results for query: {}", results.size(), searchQuery(title, author, isbn));
+        log.debug("Found {} LitRes results for query: {}", results.size(), searchQuery(title, author, isbn));
         return results;
     }
 
@@ -269,7 +278,7 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
         }
         JsonNode data = root.path("payload").path("data");
         if (!data.isObject()) {
-            log.warn("Unexpected LitRes details response for id {}", providerItemId);
+            log.warn("LitRes details response has no payload.data, API changed? id {}", providerItemId);
             return null;
         }
         return parseDetails(data);
@@ -290,7 +299,9 @@ public class LitresParser implements BookParser, DetailedMetadataProvider {
             return List.of();
         }
         JsonNode data = root.path("payload").path("data");
+        // A search without results answers "payload": {"data": []}.
         if (!data.isArray()) {
+            log.warn("LitRes search response has no payload.data list, API changed? {}", url);
             return List.of();
         }
 

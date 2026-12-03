@@ -415,4 +415,50 @@ class ScrapingHttpClientTest {
         when(response.headers()).thenReturn(HttpHeaders.of(headers, (name, value) -> true));
         return response;
     }
+
+    @Test
+    void aHostThatRefusesConnectionsTwiceIsSkippedForTenMinutes() throws Exception {
+        // Every reading of this clock moves it 100 ms, so the retry pauses pass.
+        AtomicLong now = new AtomicLong(1_000_000L);
+        when(httpClient.<String>send(any(HttpRequest.class), any())).thenAnswer(invocation -> {
+            requests.add(invocation.getArgument(0));
+            if (requests.size() <= 2) {
+                throw new java.net.http.HttpConnectTimeoutException("connect timed out");
+            }
+            return response(200, "page", Map.of());
+        });
+        ScrapingHttpClient client = new ScrapingHttpClient(httpClient, () -> now.getAndAdd(100L));
+
+        assertThat(client.getBody(POLICY, "https://down.test/a", Map.of())).isNull();
+        assertThat(requests).hasSize(2);
+        assertThat(client.getBody(POLICY, "https://down.test/b", Map.of())).isNull();
+        assertThat(requests).hasSize(2);
+
+        now.addAndGet(ScrapingHttpClient.UNREACHABLE_PAUSE_MS);
+        assertThat(client.getBody(POLICY, "https://down.test/c", Map.of())).isEqualTo("page");
+    }
+
+    @Test
+    void aSlowResponseIsNotAConnectionFailure() throws Exception {
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenThrow(new java.net.http.HttpTimeoutException("request timed out"))
+                .thenThrow(new java.net.http.HttpTimeoutException("request timed out"))
+                .thenReturn(response(200, "page", Map.of()));
+        ScrapingHttpClient client = new ScrapingHttpClient(httpClient);
+
+        assertThat(client.getBody(POLICY, "https://slow.test/a", Map.of())).isEqualTo("page");
+    }
+
+    @Test
+    void aSuccessfulConnectionResetsTheCount() throws Exception {
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenThrow(new java.net.ConnectException("refused"))
+                .thenReturn(response(200, "page", Map.of()))
+                .thenThrow(new java.net.ConnectException("refused"))
+                .thenReturn(response(200, "again", Map.of()));
+        ScrapingHttpClient client = new ScrapingHttpClient(httpClient);
+
+        assertThat(client.getBody(POLICY, "https://flaky.test/a", Map.of())).isEqualTo("page");
+        assertThat(client.getBody(POLICY, "https://flaky.test/b", Map.of())).isEqualTo("again");
+    }
 }

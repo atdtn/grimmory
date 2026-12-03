@@ -1,5 +1,7 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
+import org.booklore.service.metadata.LogCapture;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -487,6 +489,18 @@ class LitnetParserTest {
         try (InputStream stream = getClass().getClassLoader().getResourceAsStream(path)) {
             assertThat(stream).as("Fixture %s must exist", path).isNotNull();
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void searchPageWithoutTransferStateIsReported() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://litnet.com/ru/search", "<html><body>new layout</body></html>"));
+
+        try (LogCapture logs = new LogCapture(LitnetParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+
+            assertThat(logs.messages(Level.WARN)).anyMatch(message -> message.contains("layout changed?"));
         }
     }
 }

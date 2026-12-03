@@ -1,5 +1,7 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
+import org.booklore.service.metadata.LogCapture;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -564,5 +566,31 @@ class Fb2TopParserTest {
         assertThat(detailsForTop).isEqualTo(1);
         assertThat(detailsForAll).isGreaterThan(1);
         assertThat(top.getTitle()).isEqualTo(all.getFirst().getTitle());
+    }
+
+    @Test
+    void searchPageWithoutCardsOrNothingFoundMessageIsReported() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://fb2.top/search", "<html><body><div class=\"new-layout\"></div></body></html>"));
+
+        try (LogCapture logs = new LogCapture(Fb2TopParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+
+            assertThat(logs.messages(Level.WARN)).anyMatch(message -> message.contains("layout changed?"));
+        }
+    }
+
+    @Test
+    void searchWithoutResultsIsNotReported() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://fb2.top/search",
+                "<html><body><p>По запросу «щыжюхзвкь» ничего не найдено. Проверьте написание.</p></body></html>"));
+
+        try (LogCapture logs = new LogCapture(Fb2TopParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("щыжюхзвкь").build());
+
+            assertThat(logs.messages(Level.WARN)).noneMatch(message -> message.contains("layout changed?"));
+            assertThat(logs.messages(Level.INFO)).contains("FB2.top: nothing found for \"щыжюхзвкь\"");
+        }
     }
 }

@@ -3,8 +3,10 @@ package org.booklore.service.metadata.http;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -45,6 +47,9 @@ public class ScrapingHttpClient {
 
     private static final ThreadLocal<Boolean> BACKGROUND = ThreadLocal.withInitial(() -> false);
     private static final long SUMMARY_INTERVAL_MS = Duration.ofMinutes(10).toMillis();
+    /** Connection failures in a row after which a host gets no requests for {@link #UNREACHABLE_PAUSE_MS}. */
+    static final int UNREACHABLE_AFTER_FAILURES = 2;
+    static final long UNREACHABLE_PAUSE_MS = Duration.ofMinutes(10).toMillis();
 
     private final HttpClient httpClient;
     private final ProviderResponseCache cache;
@@ -156,6 +161,10 @@ public class ScrapingHttpClient {
         String name = policy.getName();
         int maxAttempts = Math.max(1, policy.getMaxAttempts());
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            if (isUnreachable(state)) {
+                log.debug("{} is treated as unreachable, skipping {}", name, uri);
+                return null;
+            }
             if (!acquire(state)) {
                 log.warn("{} request interrupted", name);
                 return null;
@@ -168,6 +177,9 @@ public class ScrapingHttpClient {
                 response = new Response(raw.statusCode(), raw.body(), raw.uri(), raw.headers());
             } catch (IOException e) {
                 release(state, policy, started, 0);
+                if (connectionFailed(state, policy, e)) {
+                    return null;
+                }
                 if (attempt < maxAttempts) {
                     log.warn("{} request failed (attempt {}/{}): {}", name, attempt, maxAttempts, e.getMessage());
                     retried(state);
@@ -183,6 +195,7 @@ public class ScrapingHttpClient {
                 return null;
             }
             release(state, policy, started, response.status());
+            connected(state);
             if (policy.isCookies()) {
                 storeCookies(state, policy, response.headers());
             }
@@ -271,6 +284,8 @@ public class ScrapingHttpClient {
         boolean busy;
         int interactiveWaiting;
         long nextAllowedAt;
+        int connectFailures;
+        long unreachableUntil;
         final Map<String, StoredCookie> cookies = new LinkedHashMap<>();
         int requests;
         int retries;
@@ -354,6 +369,51 @@ public class ScrapingHttpClient {
         } finally {
             state.lock.unlock();
         }
+    }
+
+    private boolean isUnreachable(HostState state) {
+        state.lock.lock();
+        try {
+            return clock.getAsLong() < state.unreachableUntil;
+        } finally {
+            state.lock.unlock();
+        }
+    }
+
+    private void connected(HostState state) {
+        state.lock.lock();
+        try {
+            state.connectFailures = 0;
+        } finally {
+            state.lock.unlock();
+        }
+    }
+
+    /**
+     * Counts a failure to connect (timeout or refusal, not a slow response).
+     * True when the host has failed {@link #UNREACHABLE_AFTER_FAILURES} times
+     * in a row and is now skipped for {@link #UNREACHABLE_PAUSE_MS}, so a
+     * search does not wait for a site that is down.
+     */
+    private boolean connectionFailed(HostState state, HostPolicy policy, IOException e) {
+        if (!(e instanceof HttpConnectTimeoutException) && !(e instanceof ConnectException)) {
+            return false;
+        }
+        state.lock.lock();
+        try {
+            state.connectFailures++;
+            if (state.connectFailures < UNREACHABLE_AFTER_FAILURES) {
+                return false;
+            }
+            state.connectFailures = 0;
+            state.unreachableUntil = clock.getAsLong() + UNREACHABLE_PAUSE_MS;
+        } finally {
+            state.lock.unlock();
+        }
+        log.warn("{} did not accept {} connections in a row ({}); no requests to {} for {} min",
+                policy.getName(), UNREACHABLE_AFTER_FAILURES, e.getClass().getSimpleName(), state.host,
+                UNREACHABLE_PAUSE_MS / 60_000L);
+        return true;
     }
 
     private void pause(HostState state, long millis) {

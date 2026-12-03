@@ -10,10 +10,12 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -128,6 +130,14 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
      *                the requested ISBN
      */
     private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
+        List<BookMetadata> results = findResults(book, request, topOnly);
+        if (isEnabled()) {
+            MatchLog.results(log, "Labirint", request, results);
+        }
+        return results;
+    }
+
+    private List<BookMetadata> findResults(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("Labirint provider is disabled");
             return List.of();
@@ -141,8 +151,7 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
             return List.of();
         }
 
-        log.info("Fetching Labirint metadata for book: {}",
-                book != null ? book.getTitle() : title);
+        MatchLog.fetching(log, "Labirint", title, author, request.getIsbn());
 
         List<BookMetadata> results = List.of();
         if (isbn != null) {
@@ -160,12 +169,12 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         }
 
         if (results.isEmpty()) {
-            log.info("No Labirint results found for query: {}",
+            log.debug("No Labirint results found for query: {}",
                     title != null ? title : (author != null ? author : isbn));
             return List.of();
         }
 
-        log.info("Found {} Labirint results for query: {}", results.size(),
+        log.debug("Found {} Labirint results for query: {}", results.size(),
                 title != null ? title : (author != null ? author : isbn));
         return results;
     }
@@ -426,7 +435,11 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         }
 
         try {
-            return parseDetails(Jsoup.parse(html), id);
+            BookMetadata metadata = parseDetails(Jsoup.parse(html), id);
+            if (metadata == null) {
+                log.warn("Labirint details page has no title, layout changed? book {}", id);
+            }
+            return metadata;
         } catch (RuntimeException e) {
             log.warn("Failed to parse Labirint details for book {}", id, e);
             return null;
@@ -464,7 +477,13 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         Document document = Jsoup.parse(html);
         List<BookMetadata> results = new ArrayList<>();
         Set<String> seenIds = new LinkedHashSet<>();
-        for (Element card : document.select("div.product-card[data-product-id]")) {
+        Elements cards = document.select("div.product-card[data-product-id]");
+        // The site finds something for any query (295 goods for "щыжюхзвкь" on 2026-12-03);
+        // no cards without a zero goods count means the page is no longer understood.
+        if (cards.isEmpty() && !html.contains("data-goods_count=\"0\"")) {
+            log.warn("Labirint search page has no product cards, layout changed? {}", url);
+        }
+        for (Element card : cards) {
             if (!isBookCard(card)) {
                 continue;
             }
@@ -554,6 +573,21 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
      * Detail pages are authoritative for bibliographic fields, but should not
      * erase useful values that only the search card carried.
      */
+    /**
+     * The site has no number in a series. Its "Серия" is mostly the publisher's
+     * series ("Колдовские миры"), so "Книга 2" in a title is taken only when the
+     * series name stands right before it ("Истинные для повелителей нагов. Книга 2"):
+     * then the series is the book's own cycle.
+     */
+    static Float seriesNumberFromTitle(String title, String series) {
+        if (title == null || series == null || series.isBlank()) {
+            return null;
+        }
+        Matcher matcher = Pattern.compile(Pattern.quote(series.trim()) + "\\s*[.:,]?\\s*(?:Книга|Том)\\s+(\\d+)",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(title);
+        return matcher.find() ? Float.valueOf(matcher.group(1)) : null;
+    }
+
     private BookMetadata merge(BookMetadata card, BookMetadata details) {
         Set<String> categories = details.getCategories() != null && !details.getCategories().isEmpty()
                 ? details.getCategories() : card.getCategories();
@@ -565,6 +599,8 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 .thumbnailUrl(firstNonBlank(details.getThumbnailUrl(), card.getThumbnailUrl()))
                 .publisher(firstNonBlank(details.getPublisher(), card.getPublisher()))
                 .seriesName(firstNonBlank(details.getSeriesName(), card.getSeriesName()))
+                .seriesNumber(details.getSeriesNumber() != null ? details.getSeriesNumber()
+                        : seriesNumberFromTitle(details.getTitle(), firstNonBlank(details.getSeriesName(), card.getSeriesName())))
                 .pageCount(details.getPageCount() != null ? details.getPageCount() : card.getPageCount())
                 .isbn13(firstNonBlank(details.getIsbn13(), card.getIsbn13()))
                 .isbn10(firstNonBlank(details.getIsbn10(), card.getIsbn10()))
@@ -636,6 +672,7 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
                 .publishedDate(publishedDate)
                 .publisher(publisher)
                 .seriesName(series)
+                .seriesNumber(seriesNumberFromTitle(title, series))
                 .pageCount(pageCount != null && pageCount > 0 ? pageCount : null)
                 .thumbnailUrl(normalizeUrl(cover))
                 .externalUrl(canonicalUrl(document, id))

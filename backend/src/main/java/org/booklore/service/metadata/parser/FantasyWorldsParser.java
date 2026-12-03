@@ -10,6 +10,7 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
@@ -126,6 +127,14 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
 
     @Override
     public List<BookMetadata> fetchMetadata(Book book, FetchMetadataRequest request) {
+        List<BookMetadata> results = findResults(request);
+        if (isEnabled()) {
+            MatchLog.results(log, "Fantasy Worlds", request, results);
+        }
+        return results;
+    }
+
+    private List<BookMetadata> findResults(FetchMetadataRequest request) {
         if (!isEnabled()) {
             log.debug("Fantasy Worlds provider is disabled");
             return List.of();
@@ -139,8 +148,7 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             return List.of();
         }
 
-        log.info("Fetching Fantasy Worlds metadata for book: {}",
-                book != null ? book.getTitle() : title);
+        MatchLog.fetching(log, "Fantasy Worlds", title, author, request.getIsbn());
 
         for (String query : buildSearchQueries(title, author, isbn)) {
             List<JsonNode> books = search(query);
@@ -161,12 +169,12 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             }
             List<BookMetadata> filtered = ordered.stream().limit(MAX_RESULTS).toList();
             if (!filtered.isEmpty()) {
-                log.info("Found {} Fantasy Worlds results for query: {}", filtered.size(), query);
+                log.debug("Found {} Fantasy Worlds results for query: {}", filtered.size(), query);
                 return filtered;
             }
         }
 
-        log.info("No Fantasy Worlds results found for query: {}",
+        log.debug("No Fantasy Worlds results found for query: {}",
                 title != null ? title : (author != null ? author : isbn));
         return List.of();
     }
@@ -217,7 +225,7 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
         try {
             BookMetadata metadata = parseDetails(Jsoup.parse(html), id);
             if (metadata == null) {
-                log.warn("Fantasy Worlds details page contained no recognizable title for {}", url);
+                log.warn("Fantasy Worlds details page has no title, layout changed? {}", url);
             }
             return metadata;
         } catch (RuntimeException e) {
@@ -239,7 +247,9 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             return List.of();
         }
         JsonNode books = root.path("books");
+        // A search without results answers {"books": [], ...}.
         if (!books.isArray()) {
+            log.warn("Fantasy Worlds search response has no books list, API changed? {}", url);
             return List.of();
         }
 
@@ -281,8 +291,7 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
                 .thumbnailUrl(coverUrl(id, bookExt))
                 .externalUrl(bookUrl(id))
                 .fantasyWorldsRating(ratio.rating())
-                .fantasyWorldsReviewCount(ratio.count())
-                .categories(genreCategories(text(book, "genre")));
+                .fantasyWorldsReviewCount(ratio.count());
 
         applyIsbn(builder, text(book, "ISBN"));
         return builder.build();
@@ -363,15 +372,6 @@ public class FantasyWorldsParser implements BookParser, DetailedMetadataProvider
             number = parseFloat(text(book, "series_order"));
         }
         return number != null && number > 0 ? number : null;
-    }
-
-    private Set<String> genreCategories(String genreId) {
-        if (genreId == null || "0".equals(genreId)) {
-            return Set.of();
-        }
-        // The site exposes only numeric genre ids; there is no public genre
-        // lookup, so the id is preserved in a stable, readable form.
-        return Set.of("genre:" + genreId);
     }
 
     private void applyIsbn(BookMetadata.BookMetadataBuilder builder, String rawIsbn) {

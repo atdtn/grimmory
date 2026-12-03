@@ -13,6 +13,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
 import org.booklore.util.BookUtils;
@@ -184,7 +185,12 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
 
         // A refresh applies the first result without review, so a book without
         // a title is not searched by its file name here (manual search still is).
-        return stream(book, fetchMetadataRequest, GoodreadsCandidateSelector.hasTitle(fetchMetadataRequest)).blockFirst();
+        BookMetadata first = stream(book, fetchMetadataRequest, GoodreadsCandidateSelector.hasTitle(fetchMetadataRequest)).blockFirst();
+        // The stream is cancelled after its first book and does not log it; an empty one already did.
+        if (first != null) {
+            MatchLog.results(log, "GoodReads", fetchMetadataRequest, List.of(first));
+        }
+        return first;
     }
 
     private String getExistingGoodreadsId(Book book) {
@@ -220,6 +226,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
             try {
                 String isbn = ParserUtils.cleanIsbn(fetchMetadataRequest.getIsbn());
                 Set<String> emittedIds = new HashSet<>();
+                List<BookMetadata> emitted = new ArrayList<>();
                 if (isbn != null && !isbn.isBlank() && !MetadataSearchUtils.isValidIsbn(isbn)) {
                     log.info("GoodReads: ignoring ISBN {} with a wrong check digit", isbn);
                 } else if (isbn != null && !isbn.isBlank()) {
@@ -231,6 +238,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                         } else if (metadata != null
                                 && GoodreadsCandidateSelector.acceptIsbnResult(fetchMetadataRequest, isbn, metadata)) {
                             emittedIds.add(legacyId);
+                            emitted.add(metadata);
                             sink.next(metadata);
                         }
                     } catch (Exception e) {
@@ -268,6 +276,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                             }
                         }
                         if (metadata != null) {
+                            emitted.add(metadata);
                             sink.next(metadata);
                         }
                     } catch (Exception e) {
@@ -275,6 +284,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                     }
                 }
 
+                MatchLog.results(log, "GoodReads", fetchMetadataRequest, emitted);
                 sink.complete();
             } catch (Exception e) {
                 sink.error(e);

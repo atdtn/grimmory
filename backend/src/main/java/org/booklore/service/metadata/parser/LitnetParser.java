@@ -10,6 +10,7 @@ import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.http.HostPolicy;
 import org.booklore.service.metadata.http.ProviderResponseCache;
 import org.booklore.service.metadata.http.ScrapingHttpClient;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.service.metadata.match.MatchRanking;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -131,6 +132,14 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
      *                stops at the first result that scores the maximum
      */
     private List<BookMetadata> find(Book book, FetchMetadataRequest request, boolean topOnly) {
+        List<BookMetadata> results = findResults(book, request, topOnly);
+        if (isEnabled()) {
+            MatchLog.results(log, "Litnet", request, results);
+        }
+        return results;
+    }
+
+    private List<BookMetadata> findResults(Book book, FetchMetadataRequest request, boolean topOnly) {
         if (!isEnabled()) {
             log.debug("Litnet provider is disabled");
             return List.of();
@@ -148,8 +157,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             return List.of();
         }
 
-        log.info("Fetching Litnet metadata for book: {}",
-                book != null ? book.getTitle() : title);
+        MatchLog.fetching(log, "Litnet", title, author, request.getIsbn());
 
         // Litnet's search treats every word as a required term, so
         // "title author" commonly returns zero results even when the title
@@ -182,11 +190,11 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             List<BookMetadata> hydrated = MatchRanking.rank(hydrate(candidates,
                     metadata -> topOnly && MatchRanking.isBestPossible(metadata, title, author)), title, author);
             if (!hydrated.isEmpty()) {
-                log.info("Found {} Litnet results for query: {}", hydrated.size(), query);
+                log.debug("Found {} Litnet results for query: {}", hydrated.size(), query);
                 return hydrated;
             }
         }
-        log.info("No Litnet results found for query: {}", title);
+        log.debug("No Litnet results found for query: {}", title);
         return List.of();
     }
 
@@ -208,7 +216,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             // only after detail hydration.
             List<BookMetadata> hydrated = MatchRanking.rank(hydrate(mapped, metadata -> false), null, author);
             if (!hydrated.isEmpty()) {
-                log.info("Found {} Litnet results for query: {}", hydrated.size(), authorQuery);
+                log.debug("Found {} Litnet results for query: {}", hydrated.size(), authorQuery);
                 return hydrated;
             }
         }
@@ -263,7 +271,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
             JsonNode book = findBookNode(readNgState(document), id);
             JsonNode jsonLd = findBookJsonLd(document);
             if (book == null && jsonLd == null) {
-                log.warn("Litnet details page had neither ng-state book nor JSON-LD for id {}", id);
+                log.warn("Litnet details page has neither ng-state book nor JSON-LD, layout changed? id {}", id);
                 return null;
             }
             return parseDetails(id, book, jsonLd);
@@ -288,6 +296,7 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
         try {
             JsonNode state = readNgState(Jsoup.parse(html));
             if (state == null) {
+                log.warn("Litnet search page has no ng-state, layout changed? {}", url);
                 return List.of();
             }
             JsonNode items = null;
@@ -297,7 +306,9 @@ public class LitnetParser implements BookParser, DetailedMetadataProvider {
                     break;
                 }
             }
+            // A search without results still has an empty "items-books-1-<query>" list.
             if (items == null || !items.isArray()) {
+                log.warn("Litnet search page has no items-books list, layout changed? {}", url);
                 return List.of();
             }
             List<JsonNode> books = new ArrayList<>();

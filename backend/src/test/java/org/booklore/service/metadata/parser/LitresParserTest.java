@@ -1,5 +1,7 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
+import org.booklore.service.metadata.LogCapture;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -441,5 +443,17 @@ class LitresParserTest {
 
         assertThat(result.getLitresId()).isEqualTo("55339991");
         verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void searchResponseWithoutDataListIsReported() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://api.litres.ru/foundation/api/search", "{\"status\":200,\"payload\":{}}"));
+
+        try (LogCapture logs = new LogCapture(LitresParser.class)) {
+            parser.fetchMetadata(Book.builder().build(), FetchMetadataRequest.builder().title("Дюна").build());
+
+            assertThat(logs.messages(Level.WARN)).anyMatch(message -> message.contains("API changed?"));
+        }
     }
 }
