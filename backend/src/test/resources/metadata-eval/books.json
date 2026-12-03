@@ -1,0 +1,847 @@
+[
+  {
+    "title": "Зачем вы, девочки, красивых любите, или Оно мне надо?",
+    "author": "Юлия Славачевская",
+    "expected": {
+      "litres": [
+        "6053774"
+      ],
+      "fb2top": [
+        "zachem-vy-devochki-krasivyh-lyubite-ili-ono-mne-nado-275729"
+      ],
+      "fantasyworlds": [
+        "16678"
+      ],
+      "litnet": [
+        "541562"
+      ],
+      "labirint": [
+        "317595"
+      ],
+      "goodreads": [
+        "20342032"
+      ]
+    }
+  },
+  {
+    "title": "В военную академию требуется",
+    "author": "Надежда Мамаева",
+    "expected": {
+      "litres": [
+        "70504750"
+      ],
+      "fb2top": [
+        "v-voennuyu-akademiyu-trebuetsya-555926"
+      ],
+      "fantasyworlds": [
+        "29344"
+      ],
+      "litnet": [
+        "563725"
+      ],
+      "labirint": [
+        "702523"
+      ],
+      "goodreads": [
+        "52318850",
+        "229855996"
+      ]
+    }
+  },
+  {
+    "title": "Капкан для саламандры",
+    "author": "Маргарита Александровна Гришаева",
+    "expected": {
+      "litres": [
+        "69673819"
+      ],
+      "fb2top": [
+        "kapkan-dlya-salamandry-817837"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": [
+        "380234"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "222768394",
+        "253817509"
+      ]
+    }
+  },
+  {
+    "title": "Королева согласна (СИ)",
+    "author": "Маргарита Ардо",
+    "expected": {
+      "litres": [
+        "50063968"
+      ],
+      "fb2top": [
+        "koroleva-soglasna-552197"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "220909840"
+      ]
+    }
+  },
+  {
+    "title": "Сердце Оххарона",
+    "author": "Марина Суржевская",
+    "expected": {
+      "litres": [
+        "68306768"
+      ],
+      "fb2top": [
+        "serdce-ohharona-522901"
+      ],
+      "fantasyworlds": [
+        "27572"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "964695",
+        "645833"
+      ],
+      "goodreads": [
+        "31264018",
+        "56489542",
+        "221143730"
+      ]
+    },
+    "note": "LitRes 68306768 'Отражение не меня. Сердце Оххарона' is book 2 of the series 'Отражение не меня' (LitRes series order 2), not an omnibus."
+  },
+  {
+    "title": "Книгоходцы и тайна механического бога",
+    "author": "Милена Завойчинская",
+    "expected": {
+      "litres": [
+        "18921780",
+        "51935477"
+      ],
+      "fb2top": [
+        "knigohodcy-i-tayna-mehanicheskogo-boga-578187"
+      ],
+      "fantasyworlds": [
+        "24833"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "745630",
+        "535090"
+      ],
+      "goodreads": [
+        "29771052",
+        "220922331"
+      ]
+    }
+  },
+  {
+    "title": "Сумеречный мир",
+    "author": "Ольга Гусейнова",
+    "expected": {
+      "litres": [
+        "19264607"
+      ],
+      "fb2top": [
+        "sumerechnyy-mir-455094"
+      ],
+      "fantasyworlds": [
+        "24768"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "789220",
+        "537709"
+      ],
+      "goodreads": [
+        "29658163",
+        "220554629"
+      ]
+    }
+  },
+  {
+    "title": "Чужие крылья [СИ]",
+    "author": "Мстислава Чёрная",
+    "expected": {
+      "litres": [
+        "70019272"
+      ],
+      "fb2top": [
+        "chughie-krylyya-542952"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": [
+        "20261"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "222738079"
+      ]
+    }
+  },
+  {
+    "title": "Единственный дракон. Нечаянные крылья",
+    "author": "Наталья Александровна Сапункова",
+    "expected": {
+      "litres": "absent",
+      "fb2top": "absent",
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": "absent"
+    },
+    "note": "FB2.top: the search card 'Нечаянные крылья' opens 'Единственный дракон. Книги 1 и 2' (omnibus); no single-book entry."
+  },
+  {
+    "title": "Обмен телами",
+    "author": "Ольга Олие",
+    "expected": {
+      "litres": [
+        "63620352"
+      ],
+      "fb2top": [
+        "obmen-telami-608298"
+      ],
+      "fantasyworlds": [
+        "31482"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "781261"
+      ],
+      "goodreads": [
+        "61688566",
+        "211810869"
+      ]
+    }
+  },
+  {
+    "title": "Факультет закрытых знаний",
+    "author": "Маргарита Блинова",
+    "expected": {
+      "litres": [
+        "28744061"
+      ],
+      "fb2top": [
+        "fakulytet-zakrytyh-znaniy-512329"
+      ],
+      "fantasyworlds": [
+        "27123"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "652221",
+        "629947"
+      ],
+      "goodreads": [
+        "37560017",
+        "249507784"
+      ]
+    },
+    "note": "LitRes 39474691 'Факультет закрытых знаний. Команда «мечты»' is another book of the series."
+  },
+  {
+    "title": "Первая невеста чернокнижника",
+    "author": "Марина Ефиминюк",
+    "expected": {
+      "litres": [
+        "70597315"
+      ],
+      "fb2top": [
+        "pervaya-nevesta-chernoknighnika-558533"
+      ],
+      "fantasyworlds": [
+        "29522"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "710849"
+      ],
+      "goodreads": [
+        "50835525"
+      ]
+    }
+  },
+  {
+    "title": "Невеста идет в наследство",
+    "author": "Надежда Николаевна Мамаева",
+    "expected": {
+      "litres": [
+        "66983869"
+      ],
+      "fb2top": [
+        "nevesta-idet-v-nasledstvo-657711"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "221076801",
+        "229428563"
+      ]
+    }
+  },
+  {
+    "title": "Университет Междумирья 2. Не спрашивай, зачем я здесь",
+    "author": "Пальмира Керлис",
+    "expected": {
+      "litres": [
+        "43686911"
+      ],
+      "fb2top": [
+        "ne-sprashivay-zachem-ya-zdesy-582599"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "54844015",
+        "220884546"
+      ]
+    }
+  },
+  {
+    "title": "Страшная сказка о сером волке",
+    "author": "Ольга Гусейнова",
+    "expected": {
+      "litres": [
+        "43424158"
+      ],
+      "fb2top": [
+        "strashnaya-skazka-o-serom-volke-563792"
+      ],
+      "fantasyworlds": [
+        "29733"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "959766",
+        "718725"
+      ],
+      "goodreads": [
+        "52282548",
+        "231986031"
+      ]
+    }
+  },
+  {
+    "title": "Мертвое",
+    "author": "Марина Суржевская",
+    "expected": {
+      "litres": [
+        "44480031"
+      ],
+      "fb2top": [
+        "mertvoe-677064"
+      ],
+      "fantasyworlds": [
+        "31722"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "930322",
+        "783421"
+      ],
+      "goodreads": [
+        "49682603"
+      ]
+    }
+  },
+  {
+    "title": "Невеста поневоле, или Обрученная проклятием",
+    "author": "Ная Геярова",
+    "expected": {
+      "litres": [
+        "42598277"
+      ],
+      "fb2top": [
+        "nevesta-ponevole-ili-obruchennaya-proklyatiem-552030"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": [
+        "113306"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "48727069",
+        "220873500"
+      ]
+    }
+  },
+  {
+    "title": "Ваш любимый доктор, или Дело всей жизни",
+    "author": "Соня Марей",
+    "expected": {
+      "litres": [
+        "74584354",
+        "68095966"
+      ],
+      "fb2top": [
+        "vash-lyubimyy-doktor-ili-delo-vsey-ghizni-691120"
+      ],
+      "fantasyworlds": [
+        "33879"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "913064"
+      ],
+      "goodreads": "absent"
+    }
+  },
+  {
+    "title": "Мать четырех ветров",
+    "author": "Татьяна Коростышевская",
+    "expected": {
+      "litres": [
+        "8738920"
+      ],
+      "fb2top": [
+        "maty-chetyreh-vetrov-383502"
+      ],
+      "fantasyworlds": [
+        "22279"
+      ],
+      "litnet": [
+        "440602"
+      ],
+      "labirint": [
+        "457654",
+        "852487"
+      ],
+      "goodreads": [
+        "23493643",
+        "220433533"
+      ]
+    }
+  },
+  {
+    "title": "Звездный дракон",
+    "author": "Ольга  Пашнина",
+    "expected": {
+      "litres": "absent",
+      "fb2top": [
+        "zvezdnyy-drakon-504663"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "43260905"
+      ]
+    }
+  },
+  {
+    "title": "Дело для нежной барышни",
+    "author": "Тата Орлова",
+    "expected": {
+      "litres": [
+        "9370754"
+      ],
+      "fantasyworlds": [
+        "22823"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "814843",
+        "472779"
+      ],
+      "goodreads": [
+        "24546546"
+      ],
+      "fb2top": [
+        "delo-dlya-neghnoy-baryshni-405676"
+      ]
+    },
+    "note": "FB2.top 405676 has the same annotation as LitRes 9370754 (Тата Орлова) but names the author Наталья Бульба."
+  },
+  {
+    "title": "Гости в доме с секретом",
+    "author": "Ольга Станиславовна Назарова",
+    "expected": {
+      "litres": [
+        "70740172"
+      ],
+      "fb2top": [
+        "gosti-v-dome-s-sekretom-789086"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "223029302"
+      ]
+    }
+  },
+  {
+    "title": "Империя Тигвердов. Память пепла",
+    "author": "Тереза Тур",
+    "expected": {
+      "litres": [
+        "36850615"
+      ],
+      "fb2top": [
+        "pamyaty-pepla-527716"
+      ],
+      "fantasyworlds": "absent",
+      "litnet": [
+        "19485"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "51477608"
+      ]
+    }
+  },
+  {
+    "title": "Здравствуйте, я ваша ведьма!",
+    "author": "Татьяна Андрианова",
+    "expected": {
+      "litres": [
+        "171479"
+      ],
+      "fb2top": [
+        "zdravstvuyte-ya-vasha-vedyma-217005"
+      ],
+      "fantasyworlds": [
+        "3296"
+      ],
+      "litnet": [
+        "478173"
+      ],
+      "labirint": [
+        "745822",
+        "175286"
+      ],
+      "goodreads": [
+        "11304288"
+      ]
+    }
+  },
+  {
+    "title": "Другой мир. Беда не приходит одна",
+    "author": "Наталья Косухина",
+    "expected": {
+      "litres": [
+        "9488701"
+      ],
+      "fb2top": [
+        "beda-ne-prihodit-odna-405686"
+      ],
+      "fantasyworlds": [
+        "22771"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "473296"
+      ],
+      "goodreads": [
+        "220431116",
+        "24803763"
+      ]
+    }
+  },
+  {
+    "title": "Замок княгини",
+    "author": "Наталья Сапункова",
+    "expected": {
+      "litres": [
+        "57329076"
+      ],
+      "fb2top": [
+        "zamok-knyagini-576748"
+      ],
+      "litnet": [
+        "9964"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "220956631"
+      ]
+    }
+  },
+  {
+    "title": "Песнь златовласой сирены 2",
+    "author": "Франциска Вудворт",
+    "expected": {
+      "litres": [
+        "18397674"
+      ],
+      "litnet": [
+        "41077"
+      ],
+      "labirint": [
+        "683484",
+        "583757"
+      ],
+      "goodreads": [
+        "34937615"
+      ],
+      "fb2top": [
+        "dyhanie-vetra-490601"
+      ]
+    },
+    "note": "Book 2 of 'Песнь златовласой сирены' is 'Дыхание ветра' (LitRes series order 2, Goodreads #2); Litnet 41077 has the same annotation."
+  },
+  {
+    "title": "Слепой Страж скрытых земель",
+    "author": "Нидейла  Нэльте",
+    "expected": {
+      "litres": [
+        "56589883"
+      ],
+      "fb2top": [
+        "slepoy-stragh-skrytyh-zemely-549773"
+      ],
+      "litnet": [
+        "215433"
+      ],
+      "labirint": [
+        "783564"
+      ],
+      "goodreads": [
+        "59326811",
+        "220949911"
+      ]
+    },
+    "note": "Labirint 783564 '... Книга третья': LitRes lists 'Слепой Страж скрытых земель' as book 3 of 'Слепой Страж'."
+  },
+  {
+    "title": "Не спрашивай, зачем я здесь",
+    "author": "Пальмира Керлис",
+    "expected": {
+      "litres": [
+        "43686911"
+      ],
+      "fb2top": [
+        "ne-sprashivay-zachem-ya-zdesy-582599"
+      ],
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "54844015",
+        "220884546"
+      ]
+    }
+  },
+  {
+    "title": "Работа под прикрытием",
+    "author": "Маргарита Гришаева",
+    "expected": {
+      "litres": [
+        "17209355"
+      ],
+      "fb2top": [
+        "rabota-pod-prikrytiem-436968",
+        "rabota-pod-prikrytiem-817898"
+      ],
+      "litnet": [
+        "63085"
+      ],
+      "labirint": [
+        "521109"
+      ],
+      "goodreads": [
+        "28249268",
+        "212952958"
+      ]
+    }
+  },
+  {
+    "title": "Чужой мир",
+    "author": "Оксана Гринберга",
+    "expected": {
+      "litres": [
+        "74825887"
+      ],
+      "litnet": [
+        "30184"
+      ],
+      "labirint": [
+        "469979"
+      ],
+      "goodreads": [
+        "24479820"
+      ],
+      "fb2top": "absent"
+    },
+    "note": "'Чужой мир' is book 1 (Goodreads 'Чужой мир (Чужой мир, #1)', Labirint 469979: book 1 annotation, 320 pages). LitRes 36307709 is the dilogy; LitRes 74825887 and Litnet 30184 are book 1 'Мои правила'. FB2.top 396373 'Чужой мир' holds both books (annotation 'Книга первая... Книга вторая...'), 506976 is the dilogy too: no single book 1."
+  },
+  {
+    "title": "Практика",
+    "author": "Наталья Самсонова",
+    "expected": {
+      "litres": "absent",
+      "fb2top": [
+        "praktika-572991"
+      ],
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": "absent"
+    },
+    "note": "FB2.top 'Факультет судебной некромантии. Практика': same author, series prefix. Not on LitRes, Litnet, Labirint, Goodreads."
+  },
+  {
+    "title": "Ревизор в Академии, или Пикантная особенность",
+    "author": "Франциска Вудворт",
+    "expected": {
+      "litres": [
+        "38975080"
+      ],
+      "fb2top": [
+        "revizor-v-akademii-ili-pikantnaya-osobennosty-533192"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "698301",
+        "666706"
+      ],
+      "goodreads": [
+        "42268332",
+        "211810364"
+      ]
+    }
+  },
+  {
+    "title": "Тайна",
+    "author": "Надежда Кузьмина",
+    "expected": {
+      "litres": [
+        "2450955"
+      ],
+      "fb2top": [
+        "naslednica-drakonov-tayna-250925"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "522342"
+      ],
+      "goodreads": [
+        "13416219"
+      ]
+    }
+  },
+  {
+    "title": "Жена на замену. Мой огненный лорд",
+    "author": "Наталья Мамлеева",
+    "expected": {
+      "litres": [
+        "67325924"
+      ],
+      "fb2top": [
+        "ghena-na-zamenu-moy-ognennyy-lord-611253"
+      ],
+      "litnet": [
+        "210926"
+      ],
+      "labirint": [
+        "779343"
+      ],
+      "goodreads": [
+        "59513367"
+      ]
+    },
+    "note": "Goodreads 59513367 is 'Жена на замену: Мой Огненный лорд'; the parser cuts the title at ':'."
+  },
+  {
+    "title": "Достать дракона, поймать корону",
+    "author": "Надежда Мамаева",
+    "expected": {
+      "litres": [
+        "69851665"
+      ],
+      "fb2top": [
+        "dostaty-drakona-poymaty-koronu-744073"
+      ],
+      "litnet": [
+        "564700"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "221235921"
+      ]
+    }
+  },
+  {
+    "title": "Глория. Капкан на четвертого",
+    "author": "Наталья Жильцова",
+    "expected": {
+      "litres": [
+        "21239937"
+      ],
+      "fb2top": [
+        "kapkan-na-chetvertogo-463918"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "982113",
+        "553725"
+      ],
+      "goodreads": [
+        "31682198"
+      ]
+    }
+  },
+  {
+    "title": "Тринадцатая невеста",
+    "author": "Милена Завойчинская",
+    "expected": {
+      "litres": [
+        "5837247"
+      ],
+      "fb2top": [
+        "trinadcataya-nevesta-621435"
+      ],
+      "litnet": "absent",
+      "labirint": [
+        "955842",
+        "756799",
+        "393135"
+      ],
+      "goodreads": [
+        "18368952",
+        "84445648"
+      ]
+    },
+    "note": "Litnet 441249 'Тринадцатая невеста, или попаданка на драконью голову.' is by Милен Маквил - another book."
+  },
+  {
+    "title": "Покровительница отверженных",
+    "author": "Мстислава Чёрная",
+    "expected": {
+      "litres": [
+        "70019269"
+      ],
+      "fb2top": [
+        "pokrovitelynica-otverghennyh-542953"
+      ],
+      "litnet": [
+        "11419"
+      ],
+      "labirint": "absent",
+      "goodreads": [
+        "223112638"
+      ]
+    }
+  },
+  {
+    "title": "Надежда Ростона",
+    "author": "Эленора Валкур",
+    "expected": {
+      "litres": [
+        "17200729"
+      ],
+      "fb2top": [
+        "nadeghda-rostona-436835"
+      ],
+      "litnet": "absent",
+      "labirint": "absent",
+      "goodreads": [
+        "32033423"
+      ]
+    }
+  }
+]

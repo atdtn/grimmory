@@ -143,6 +143,37 @@ class Fb2TopParserTest {
         assertThat(results).isEmpty();
     }
 
+    @Test
+    void fetchMetadata_repeatsSearchAfterRateLimitPage() throws Exception {
+        mockSettings(true);
+        Fb2TopParser limitedParser = new Fb2TopParser(appSettingService, httpClient, 0L, new long[]{0L, 0L});
+        String limited = readFixture("search-rate-limited.html");
+        HttpResponse<String> limitPage = response(200, limited, Map.of());
+        HttpResponse<String> results = response(200, searchPage(card("pamyat-pepla-101", "Память пепла", "Тереза Тур")), Map.of());
+        HttpResponse<String> detail = response(200, detailMasterHtml.replace("Мастер и Маргарита", "Память пепла")
+                .replace("Михаил Афанасьевич Булгаков", "Тереза Тур"), Map.of());
+        when(httpClient.<String>send(any(HttpRequest.class), any())).thenReturn(limitPage, results, detail);
+
+        List<BookMetadata> found = limitedParser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().title("Память пепла").author("Тереза Тур").build());
+
+        assertThat(found).extracting(BookMetadata::getFb2TopId).containsExactly("pamyat-pepla-101");
+    }
+
+    @Test
+    void fetchMetadata_stopsWhenRateLimitPersists() throws Exception {
+        mockSettings(true);
+        Fb2TopParser limitedParser = new Fb2TopParser(appSettingService, httpClient, 0L, new long[]{0L, 0L});
+        mockHttp(Map.of("https://fb2.top/search", readFixture("search-rate-limited.html")));
+
+        List<BookMetadata> found = limitedParser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().title("Империя Тигвердов. Память пепла").author("Тереза Тур").build());
+
+        assertThat(found).isEmpty();
+        // The first query and its two repeats, then no further title or author variants.
+        verify(httpClient, times(3)).send(any(HttpRequest.class), any());
+    }
+
     private static String searchUrl(String query) {
         return "https://fb2.top/search?text="
                 + java.net.URLEncoder.encode(query, StandardCharsets.UTF_8).replace("+", "%20");

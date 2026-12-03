@@ -169,8 +169,8 @@ class MetadataRefreshServiceTest {
         BookParser amazonParser = mock(BookParser.class);
         BookParser googleParser = mock(BookParser.class);
 
-        BookMetadata amazonMeta = BookMetadata.builder().provider(MetadataProvider.Amazon).title("Amazon Title").build();
-        BookMetadata googleMeta = BookMetadata.builder().provider(MetadataProvider.Google).title("Google Title").build();
+        BookMetadata amazonMeta = BookMetadata.builder().provider(MetadataProvider.Amazon).title("Test").asin("A1").build();
+        BookMetadata googleMeta = BookMetadata.builder().provider(MetadataProvider.Google).title("Test").googleId("G1").build();
 
         when(parserMap.get(MetadataProvider.Amazon)).thenReturn(amazonParser);
         when(parserMap.get(MetadataProvider.Google)).thenReturn(googleParser);
@@ -185,8 +185,25 @@ class MetadataRefreshServiceTest {
                 List.of(MetadataProvider.Amazon, MetadataProvider.Google), book);
 
         assertThat(result).hasSize(2);
-        assertThat(result.get(MetadataProvider.Amazon).getTitle()).isEqualTo("Amazon Title");
-        assertThat(result.get(MetadataProvider.Google).getTitle()).isEqualTo("Google Title");
+        assertThat(result.get(MetadataProvider.Amazon).getAsin()).isEqualTo("A1");
+        assertThat(result.get(MetadataProvider.Google).getGoogleId()).isEqualTo("G1");
+    }
+
+    @Test
+    void fetchMetadataForBook_dropsResultForAnotherBook() {
+        BookParser parser = mock(BookParser.class);
+        when(parserMap.get(MetadataProvider.GoodReads)).thenReturn(parser);
+        when(parser.isEnabled()).thenReturn(true);
+        when(parser.fetchTopMetadata(any(), any())).thenReturn(BookMetadata.builder()
+                .provider(MetadataProvider.GoodReads)
+                .title("Volkswirtschaftslehre")
+                .authors(List.of("Horst Hanusch"))
+                .build());
+
+        Book book = Book.builder().id(1L).metadata(BookMetadata.builder()
+                .title("Академия в подарок").authors(List.of("Лина Алфеева")).build()).build();
+
+        assertThat(service.fetchMetadataForBook(List.of(MetadataProvider.GoodReads), book)).isEmpty();
     }
 
     @Test

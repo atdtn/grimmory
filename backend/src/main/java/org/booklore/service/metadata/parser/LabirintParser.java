@@ -635,24 +635,33 @@ public class LabirintParser implements BookParser, DetailedMetadataProvider {
         if (separator <= 0) {
             return title;
         }
-        String suffix = MetadataSearchUtils.normalizeText(title.substring(separator + 2));
-        if (suffix.isBlank()) {
-            return title;
+        // "Страшная сказка о сером волке: Гусейнова, Медведева": every
+        // comma-separated part of the suffix has to name one of the authors.
+        String[] parts = title.substring(separator + 2).split(",");
+        for (String part : parts) {
+            String normalizedPart = MetadataSearchUtils.normalizeText(part);
+            if (normalizedPart.isBlank() || !namesAnAuthor(normalizedPart, authors)) {
+                return title;
+            }
         }
+        return trimToNull(title.substring(0, separator));
+    }
+
+    private static boolean namesAnAuthor(String normalizedPart, List<String> authors) {
         for (String author : authors) {
             String normalizedAuthor = MetadataSearchUtils.normalizeText(author);
             boolean allTokensPresent = true;
-            for (String token : suffix.split(" ")) {
-                if (!token.isBlank() && !normalizedAuthor.contains(token)) {
+            for (String token : normalizedPart.split(" ")) {
+                if (!normalizedAuthor.contains(token)) {
                     allTokensPresent = false;
                     break;
                 }
             }
             if (allTokensPresent) {
-                return trimToNull(title.substring(0, separator));
+                return true;
             }
         }
-        return title;
+        return false;
     }
 
     private String extractAnnotation(Document document) {

@@ -31,7 +31,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
@@ -88,8 +87,18 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
             """;
     private static final String BASE_AUTOCOMPLETE_URL = "https://www.goodreads.com/book/auto_complete?format=json&q=";
     private static final String BASE_ISBN_URL = "https://www.goodreads.com/book/isbn/";
-    private static final Pattern PATTERN_PATH_GOODREADS_ID = Pattern.compile("^/book/show/([0-9]+)[^/]+$");
+    /**
+     * "/book/show/105180940-nasledie-zvezdnogo-drakona-otbor", "/book/show/41817486.A_Clockwork_Orange"
+     * and "/book/show/25617974": the ISBN redirect often has no slug, and the
+     * slug must not take the last digit of the ID.
+     */
+    private static final Pattern PATTERN_PATH_GOODREADS_ID = Pattern.compile("^/book/show/([0-9]+)(?:[-.][^/]*)?$");
     private static final int COUNT_DETAILED_METADATA_TO_GET = 3;
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final int MAX_GENRES = 5;
+    /** Shelves that say nothing about the book's subject. */
+    private static final Set<String> GENERIC_GENRES = Set.of("Fiction", "Audiobook", "Classics", "Novels", "Literature");
+    private static final Pattern FIRST_NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
 
     private final HttpClient httpClient;
     private final AppSettingService appSettingService;
@@ -98,7 +107,11 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private record TitleInfo(String title, String subtitle) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record GoodreadsAutocompleteEntry(String bookId) {}
+    private record GoodreadsAutocompleteEntry(String bookId, String workId, String title,
+                                              GoodreadsAutocompleteAuthor author, Integer ratingsCount) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record GoodreadsAutocompleteAuthor(String name) {}
 
     private Optional<MetadataProviderSettings.Goodreads> getSettings() {
         var appSettings = appSettingService.getAppSettings();
@@ -136,7 +149,9 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
             }
         }
 
-        return fetchMetadataStream(book, fetchMetadataRequest).blockFirst();
+        // A refresh applies the first result without review, so a book without
+        // a title is not searched by its file name here (manual search still is).
+        return stream(book, fetchMetadataRequest, GoodreadsCandidateSelector.hasTitle(fetchMetadataRequest)).blockFirst();
     }
 
     private String getExistingGoodreadsId(Book book) {
@@ -164,14 +179,25 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
 
     @Override
     public Flux<BookMetadata> fetchMetadataStream(Book book, FetchMetadataRequest fetchMetadataRequest) {
+        return stream(book, fetchMetadataRequest, true);
+    }
+
+    private Flux<BookMetadata> stream(Book book, FetchMetadataRequest fetchMetadataRequest, boolean searchByTitle) {
         return Flux.create(sink -> {
             try {
                 String isbn = ParserUtils.cleanIsbn(fetchMetadataRequest.getIsbn());
-                if (isbn != null && !isbn.isBlank()) {
+                Set<String> emittedIds = new HashSet<>();
+                if (isbn != null && !isbn.isBlank() && !MetadataSearchUtils.isValidIsbn(isbn)) {
+                    log.info("GoodReads: ignoring ISBN {} with a wrong check digit", isbn);
+                } else if (isbn != null && !isbn.isBlank()) {
                     try {
                         String legacyId = resolveIsbn(isbn);
-                        BookMetadata metadata = fetchAndParseBook(legacyId);
-                        if (metadata != null) {
+                        BookMetadata metadata = legacyId == null ? null : fetchAndParseBook(legacyId);
+                        if (legacyId == null) {
+                            log.info("GoodReads: ISBN {} not found", isbn);
+                        } else if (metadata != null
+                                && GoodreadsCandidateSelector.acceptIsbnResult(fetchMetadataRequest, isbn, metadata)) {
+                            emittedIds.add(legacyId);
                             sink.next(metadata);
                         }
                     } catch (Exception e) {
@@ -179,9 +205,21 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                     }
                 }
 
-                List<String> searchResultIds = fetchSearchResults(book, fetchMetadataRequest).stream()
-                        .limit(COUNT_DETAILED_METADATA_TO_GET)
-                        .toList();
+                if (sink.isCancelled()) {
+                    return;
+                }
+                boolean selectByMatch = GoodreadsCandidateSelector.hasTitle(fetchMetadataRequest);
+                List<String> searchResultIds;
+                if (!searchByTitle) {
+                    searchResultIds = List.of();
+                } else if (selectByMatch) {
+                    searchResultIds = selectTitleCandidates(fetchMetadataRequest, emittedIds);
+                } else {
+                    searchResultIds = fetchSearchResults(book, fetchMetadataRequest).stream()
+                            .filter(id -> !emittedIds.contains(id))
+                            .limit(COUNT_DETAILED_METADATA_TO_GET)
+                            .toList();
+                }
 
                 for (String goodreadsId : searchResultIds) {
                     if (sink.isCancelled()) {
@@ -190,6 +228,12 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                     log.info("GoodReads: Fetching metadata for: Goodreads ID {}", goodreadsId);
                     try {
                         BookMetadata metadata = fetchAndParseBook(goodreadsId);
+                        if (metadata != null && selectByMatch) {
+                            GoodreadsCandidateSelector.restoreFullTitle(fetchMetadataRequest, metadata);
+                            if (!GoodreadsCandidateSelector.acceptHydrated(fetchMetadataRequest, metadata)) {
+                                metadata = null;
+                            }
+                        }
                         if (metadata != null) {
                             sink.next(metadata);
                         }
@@ -219,6 +263,7 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private String resolveIsbn(String isbn) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(BASE_ISBN_URL + isbn))
+                .timeout(REQUEST_TIMEOUT)
                 .GET()
                 .build();
         HttpResponse<Void> response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
@@ -244,12 +289,17 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(GRAPHQL_ENDPOINT))
+                    .timeout(REQUEST_TIMEOUT)
                     .header("x-api-key", API_KEY)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                     .build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 401 || response.statusCode() == 403) {
+                log.warn("Goodreads GraphQL refused the API key (HTTP {}); the key in GoodReadsParser may have been rotated",
+                        response.statusCode());
+            }
             if (response.statusCode() < 200 || response.statusCode() > 399) {
                 String errorBody = response.body();
                 log.error("GraphQL request failed with status: {}, body: {}", response.statusCode(),
@@ -426,7 +476,10 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
             if (seriesName != null) {
                 builder.seriesName(seriesName);
             }
-            builder.seriesNumber(parseNumber(first.path("userPosition").asText(null), Float::parseFloat));
+            // "1-3" for an omnibus, "0.5" for a novella: the first number is the position.
+            String position = first.path("userPosition").asText(null);
+            java.util.regex.Matcher number = position == null ? null : FIRST_NUMBER.matcher(position);
+            builder.seriesNumber(number != null && number.find() ? parseNumber(number.group(), Float::parseFloat) : null);
         }
     }
 
@@ -468,12 +521,15 @@ return;
 
     private Set<String> extractGenres(JsonNode bookNode) {
         try {
-            Set<String> genres = new HashSet<>();
+            // Kept in Goodreads' order, without shelves that do not describe the subject.
+            Set<String> genres = new LinkedHashSet<>();
             JsonNode bookGenresArray = bookNode.get("bookGenres");
             if (bookGenresArray != null && bookGenresArray.isArray()) {
-                for (int i = 0; i < bookGenresArray.size(); i++) {
-                    JsonNode genreJson = bookGenresArray.get(i).path("genre");
-                    genres.add(genreJson.path("name").asText());
+                for (int i = 0; i < bookGenresArray.size() && genres.size() < MAX_GENRES; i++) {
+                    String name = normalizeNull(bookGenresArray.get(i).path("genre").path("name").asText(null));
+                    if (name != null && !GENERIC_GENRES.contains(name)) {
+                        genres.add(name);
+                    }
                 }
             }
             return genres;
@@ -524,8 +580,10 @@ return;
                 }
                 millis = Long.parseLong(text);
             }
+            // Goodreads stores the day as midnight UTC (1426896000000 = 2015-03-21T00:00Z);
+            // the server's zone would move it to the previous day west of UTC.
             return Instant.ofEpochMilli(millis)
-                    .atZone(ZoneId.systemDefault())
+                    .atZone(java.time.ZoneOffset.UTC)
                     .toLocalDate();
         } catch (Exception e) {
             log.error("Invalid publication time: {}, Error: {}", publicationTimeNode, e.getMessage());
@@ -572,6 +630,38 @@ return;
         }
     }
 
+    /**
+     * Tries the title forms from {@link GoodreadsCandidateSelector#searchQueries}
+     * until one returns entries that look like the requested book.
+     */
+    private List<String> selectTitleCandidates(FetchMetadataRequest request, Set<String> exclude)
+            throws InterruptedException {
+        for (String query : GoodreadsCandidateSelector.searchQueries(request.getTitle(), request.getAuthor())) {
+            List<GoodreadsCandidateSelector.Candidate> candidates = new ArrayList<>();
+            try {
+                List<GoodreadsAutocompleteEntry> records = fetchJson(generateSearchUrl(query), AUTOCOMPLETE_RESPONSE_TYPE);
+                Thread.sleep(Duration.ofSeconds(1));
+                for (GoodreadsAutocompleteEntry entry : records == null ? List.<GoodreadsAutocompleteEntry>of() : records) {
+                    if (entry != null) {
+                        candidates.add(new GoodreadsCandidateSelector.Candidate(entry.bookId(), entry.workId(),
+                                entry.title(), entry.author() == null ? null : entry.author().name(), entry.ratingsCount()));
+                    }
+                }
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                log.error("Error fetching metadata previews: {}", e.getMessage());
+                return List.of();
+            }
+            List<String> ids = GoodreadsCandidateSelector.pick(request, candidates, exclude, COUNT_DETAILED_METADATA_TO_GET);
+            if (!ids.isEmpty()) {
+                return ids;
+            }
+        }
+        log.info("GoodReads: no entry matches \"{}\" by {}", request.getTitle(), request.getAuthor());
+        return List.of();
+    }
+
     private String getSearchTerm(Book book, FetchMetadataRequest request) {
         if (request.getTitle() != null && !request.getTitle().isEmpty()) {
             // We used to include the author name, but with the new autocomplete
@@ -597,6 +687,7 @@ return;
     private <T> T fetchJson(String url, TypeReference<T> typeReference) throws InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
                 .GET()
                 .build();
 

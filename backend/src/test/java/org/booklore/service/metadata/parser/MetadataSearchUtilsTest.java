@@ -97,4 +97,16 @@ class MetadataSearchUtilsTest {
         assertThat(MetadataSearchUtils.isbnVariants("9785992233735"))
                 .containsExactly("9785992233735");
     }
+
+    @org.junit.jupiter.api.Test
+    void isValidIsbnChecksCheckDigit() {
+        assertThat(MetadataSearchUtils.isValidIsbn("9780393341768")).isTrue();
+        assertThat(MetadataSearchUtils.isValidIsbn("978-0-393-34176-8")).isTrue();
+        assertThat(MetadataSearchUtils.isValidIsbn("0393341763")).isTrue();
+        assertThat(MetadataSearchUtils.isValidIsbn("9780393341760")).isFalse();
+        assertThat(MetadataSearchUtils.isValidIsbn("12345")).isFalse();
+        assertThat(MetadataSearchUtils.isValidIsbn(null)).isFalse();
+        // Cut from 978517091xxxx in the library; the check digit alone cannot tell.
+        assertThat(MetadataSearchUtils.isValidIsbn("9785170918")).isTrue();
+    }
 }

@@ -246,6 +246,34 @@ public final class MetadataSearchUtils {
     }
 
     /**
+     * Checks the ISBN-10 or ISBN-13 check digit of an ISBN written with or
+     * without hyphens. Catches typos and garbage; a 13-digit ISBN cut to ten
+     * digits can still pass ("9785170918" is a valid ISBN-10 by its check digit).
+     */
+    public static boolean isValidIsbn(String isbn) {
+        if (isbn == null) {
+            return false;
+        }
+        String digits = isbn.replaceAll("[\\s-]", "").toUpperCase(java.util.Locale.ROOT);
+        if (digits.matches("\\d{13}")) {
+            int sum = 0;
+            for (int i = 0; i < 12; i++) {
+                sum += (digits.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+            }
+            return (10 - sum % 10) % 10 == digits.charAt(12) - '0';
+        }
+        if (digits.matches("\\d{9}[\\dX]")) {
+            int sum = 0;
+            for (int i = 0; i < 10; i++) {
+                int value = digits.charAt(i) == 'X' ? 10 : digits.charAt(i) - '0';
+                sum += value * (10 - i);
+            }
+            return sum % 11 == 0;
+        }
+        return false;
+    }
+
+    /**
      * Returns raw and normalized ISBN forms. Some catalogues index only the
      * hyphenated form, others only the digit-only form.
      */

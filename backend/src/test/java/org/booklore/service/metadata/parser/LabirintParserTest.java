@@ -236,6 +236,31 @@ class LabirintParserTest {
     }
 
     @Test
+    void fetchDetailedMetadata_stripsSeveralAuthorsFromTitle() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://www.labirint.ru/books/959766/", readFixture("detail-two-authors.html")));
+
+        BookMetadata result = parser.fetchDetailedMetadata("959766");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTitle()).isEqualTo("Страшная сказка о сером волке");
+        assertThat(result.getAuthors())
+                .containsExactly("Гусейнова Ольга Вадимовна", "Медведева Алена Викторовна");
+    }
+
+    @Test
+    void fetchDetailedMetadata_keepsSubtitleThatIsNotAnAuthor() throws Exception {
+        mockSettings(true);
+        mockHttp(Map.of("https://www.labirint.ru/books/959766/", readFixture("detail-two-authors.html")
+                .replace("<!--[-->: Гусейнова, Медведева<!--]-->", ": Гусейнова, Сказки")));
+
+        BookMetadata result = parser.fetchDetailedMetadata("959766");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTitle()).isEqualTo("Страшная сказка о сером волке: Гусейнова, Сказки");
+    }
+
+    @Test
     void fetchDetailedMetadata_retriesOnTooManyRequests() throws Exception {
         mockSettings(true);
         HttpResponse<String> tooManyRequests =

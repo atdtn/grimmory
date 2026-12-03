@@ -69,10 +69,19 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private static final Pattern DIGITS_PATTERN = Pattern.compile("\\d+");
     private static final Pattern DECIMAL_PATTERN = Pattern.compile("\\d+(?:[.,]\\d+)?");
     private static final String PLACEHOLDER_COVER = "noposter";
+    /**
+     * Shown instead of results (HTTP 200) after about 30 searches within a
+     * minute. Measured 2026-12-03: the 31st search in 52 s got it, a search
+     * 16 s later worked again, detail pages were not limited.
+     */
+    private static final String RATE_LIMIT_MARKER = "Слишком много запросов";
+    /** Waits before repeating a limited search; together the minute the page asks for. */
+    private static final long[] DEFAULT_RATE_LIMIT_WAITS_MS = {20_000L, 40_000L};
 
     private final AppSettingService appSettingService;
     private final HttpClient httpClient;
     private final long requestIntervalMs;
+    private final long[] rateLimitWaitsMs;
     private final Map<String, String> cookies = new LinkedHashMap<>();
     private long nextRequestAt;
 
@@ -84,9 +93,24 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     Fb2TopParser(AppSettingService appSettingService,
                  HttpClient httpClient,
                  long requestIntervalMs) {
+        this(appSettingService, httpClient, requestIntervalMs, DEFAULT_RATE_LIMIT_WAITS_MS);
+    }
+
+    Fb2TopParser(AppSettingService appSettingService,
+                 HttpClient httpClient,
+                 long requestIntervalMs,
+                 long[] rateLimitWaitsMs) {
         this.appSettingService = appSettingService;
         this.httpClient = httpClient;
         this.requestIntervalMs = Math.max(0L, requestIntervalMs);
+        this.rateLimitWaitsMs = rateLimitWaitsMs.clone();
+    }
+
+    /** The site keeps refusing searches; further queries for this book would wait again. */
+    private static final class SearchLimitedException extends Exception {
+        SearchLimitedException() {
+            super(null, null, false, false);
+        }
     }
 
     private Optional<MetadataProviderSettings.Fb2Top> getSettings() {
@@ -127,7 +151,15 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 book != null ? book.getTitle() : title);
 
         for (String query : buildSearchQueries(title, author)) {
-            List<BookMetadata> candidates = search(query).stream()
+            List<BookMetadata> found;
+            try {
+                found = search(query);
+            } catch (SearchLimitedException e) {
+                log.warn("FB2.top keeps answering \"{}\" after waiting {} ms; giving up on \"{}\"",
+                        RATE_LIMIT_MARKER, java.util.Arrays.stream(rateLimitWaitsMs).sum(), title != null ? title : author);
+                return List.of();
+            }
+            List<BookMetadata> candidates = found.stream()
                     .filter(metadata -> matchesSearch(metadata, title, author))
                     .limit(MAX_RESULTS)
                     .toList();
@@ -197,13 +229,23 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
         return new ArrayList<>(queries);
     }
 
-    private List<BookMetadata> search(String query) {
+    private List<BookMetadata> search(String query) throws SearchLimitedException {
         String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8)
                 .replace("+", "%20");
         String url = SITE_BASE + "/search?text=" + encoded;
         log.debug("Searching FB2.top: {}", url);
 
         String html = getHtml(url);
+        for (int attempt = 0; html != null && html.contains(RATE_LIMIT_MARKER); attempt++) {
+            if (attempt >= rateLimitWaitsMs.length) {
+                throw new SearchLimitedException();
+            }
+            log.info("FB2.top search limit reached, repeating \"{}\" in {} ms", query, rateLimitWaitsMs[attempt]);
+            if (!sleep(rateLimitWaitsMs[attempt])) {
+                return List.of();
+            }
+            html = getHtml(url);
+        }
         if (html == null || html.isBlank()) {
             return List.of();
         }

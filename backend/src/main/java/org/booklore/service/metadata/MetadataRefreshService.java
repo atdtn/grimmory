@@ -25,6 +25,7 @@ import org.booklore.model.websocket.Topic;
 import org.booklore.repository.BookRepository;
 import org.booklore.repository.LibraryRepository;
 import org.booklore.repository.MetadataFetchJobRepository;
+import org.booklore.service.metadata.match.RefreshMatchGuard;
 import org.booklore.service.NotificationService;
 import org.booklore.service.appsettings.AppSettingService;
 import org.booklore.service.metadata.parser.BookParser;
@@ -418,7 +419,9 @@ public class MetadataRefreshService {
             return null;
         }
 
-        return parser.fetchTopMetadata(book, buildFetchMetadataRequestFromBook(book));
+        BookMetadata result = parser.fetchTopMetadata(book, buildFetchMetadataRequestFromBook(book));
+        // The top result is applied without review: drop it when it is another book.
+        return RefreshMatchGuard.accept(provider, book.getMetadata(), result) ? result : null;
     }
 
     private BookParser getParser(MetadataProvider provider) {

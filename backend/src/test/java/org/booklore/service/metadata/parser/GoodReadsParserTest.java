@@ -220,4 +220,125 @@ public class GoodReadsParserTest {
         assertThat(results).isNotNull();
         assertThat(results).as("Should not return results").isEmpty();
     }
+
+    private static final String GRAPHQL_URL = "https://kxbwmqov6jgg3daaamb744ycu4.appsync-api.us-east-1.amazonaws.com/graphql";
+    private static final String ISBN_URL = "https://www.goodreads.com/book/isbn/";
+
+    @SuppressWarnings("unchecked")
+    private void mockIsbnLookup(String landingUrl) throws Exception {
+        HttpResponse<Void> response = (HttpResponse<Void>) mock(HttpResponse.class);
+        when(response.uri()).thenReturn(java.net.URI.create(landingUrl));
+        when(httpClient.<Void>send(argThat(r -> r != null && r.uri().toString().startsWith(ISBN_URL)), any()))
+                .thenReturn(response);
+    }
+
+    private long requestsTo(String urlPrefix) throws Exception {
+        return mockingDetails(httpClient).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("send"))
+                .map(invocation -> (java.net.http.HttpRequest) invocation.getArgument(0))
+                .filter(request -> request.uri().toString().startsWith(urlPrefix))
+                .count();
+    }
+
+    @Test
+    void isbnResultOfAnotherBookIsDropped() throws Exception {
+        mockSettings(true);
+        // The ISBN lands on "A Clockwork Orange" while the library book is Russian.
+        mockIsbnLookup("https://www.goodreads.com/book/show/41817486-a-clockwork-orange");
+        mockHttpClientResponse(GRAPHQL_URL, 200, exampleGraphqlResponseFixture);
+        mockHttpClientResponse("https://www.goodreads.com/book/auto_complete", 200, "[]");
+
+        List<BookMetadata> results = parser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder()
+                        .isbn("9780393341768")
+                        .title("Королева согласна (СИ)")
+                        .author("Маргарита Ардо")
+                        .build());
+
+        assertThat(results).isEmpty();
+    }
+
+    @Test
+    void matchingIsbnResultIsReturnedOnce() throws Exception {
+        mockSettings(true);
+        mockIsbnLookup("https://www.goodreads.com/book/show/41817486-a-clockwork-orange");
+        mockHttpClientResponse(GRAPHQL_URL, 200, exampleGraphqlResponseFixture);
+        // The title search finds the same book id again.
+        mockHttpClientResponse("https://www.goodreads.com/book/auto_complete", 200, exampleSearchJsonFixture);
+
+        List<BookMetadata> results = parser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder()
+                        .isbn("978-0-393-34176-8")
+                        .title("A Clockwork Orange")
+                        .author("Anthony Burgess")
+                        .build());
+
+        // The ISBN result comes first and the title search does not repeat it.
+        assertThat(results.getFirst().getGoodreadsId()).isEqualTo("41817486");
+        assertThat(results).extracting(BookMetadata::getGoodreadsId).containsOnlyOnce("41817486");
+    }
+
+    @Test
+    void isbnWithWrongCheckDigitIsNotLookedUp() throws Exception {
+        mockHttpClientResponse("https://www.goodreads.com/book/auto_complete", 200, "[]");
+
+        parser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().isbn("9780393341760").title("A Clockwork Orange").build());
+
+        assertThat(requestsTo(ISBN_URL)).isZero();
+    }
+
+    @Test
+    void unknownIsbnDoesNotQueryBookDetails() throws Exception {
+        // Goodreads sends an unknown ISBN to its search page.
+        mockIsbnLookup("https://www.goodreads.com/search?q=9780393341768");
+        mockHttpClientResponse("https://www.goodreads.com/book/auto_complete", 200, "[]");
+
+        List<BookMetadata> results = parser.fetchMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().isbn("9780393341768").title("A Clockwork Orange").build());
+
+        assertThat(results).isEmpty();
+        assertThat(requestsTo(GRAPHQL_URL)).isZero();
+    }
+
+    @Test
+    void isbnRedirectWithoutSlugKeepsTheWholeId() throws Exception {
+        mockSettings(true);
+        // Seen live: /book/isbn/9780393341768 -> /book/show/41817486 (no slug).
+        mockIsbnLookup("https://www.goodreads.com/book/show/41817486");
+        mockHttpClientResponse(GRAPHQL_URL, 200, exampleGraphqlResponseFixture);
+
+        BookMetadata result = parser.fetchTopMetadata(Book.builder().build(),
+                FetchMetadataRequest.builder().isbn("9780393341768").title("A Clockwork Orange").author("Anthony Burgess").build());
+
+        assertThat(result).isNotNull();
+        assertThat(result.getGoodreadsId()).isEqualTo("41817486");
+    }
+
+    @Test
+    void detailsKeepSpecificGenresInOrderAndTheUtcPublicationDay() throws Exception {
+        mockSettings(true);
+        mockHttpClientResponse(GRAPHQL_URL, 200, exampleGraphqlResponseFixture);
+
+        BookMetadata result = parser.fetchDetailedMetadata("41817486");
+
+        // Fixture genres: Classics, Fiction, Science Fiction, Dystopia, Literature.
+        assertThat(result.getCategories()).containsExactly("Science Fiction", "Dystopia");
+        // Fixture publicationTime 1426896000000 is 2015-03-21T00:00:00Z.
+        assertThat(result.getPublishedDate()).isEqualTo(java.time.LocalDate.of(2015, 3, 21));
+    }
+
+    @Test
+    void seriesPositionTakesTheFirstNumber() throws Exception {
+        mockSettings(true);
+        String withSeries = exampleGraphqlResponseFixture.replace("\"bookSeries\": []",
+                "\"bookSeries\":[{\"userPosition\":\"1-3\",\"series\":{\"title\":\"Конгрегация\"}}]");
+        assertThat(withSeries).isNotEqualTo(exampleGraphqlResponseFixture);
+        mockHttpClientResponse(GRAPHQL_URL, 200, withSeries);
+
+        BookMetadata result = parser.fetchDetailedMetadata("41817486");
+
+        assertThat(result.getSeriesName()).isEqualTo("Конгрегация");
+        assertThat(result.getSeriesNumber()).isEqualTo(1f);
+    }
 }
