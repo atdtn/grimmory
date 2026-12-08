@@ -3913,7 +3913,9 @@
       "title": "Translation",
       "loading": "Translating…",
       "close": "Close",
-      "errorHint": "Check your DeepL key in Settings → Reader preferences → Translation."
+      "errorHint": "Check your DeepL key in Settings → Reader preferences → Translation.",
+      "chapterErrorSummary": "Could not translate this chapter",
+      "chapterErrorDetail": "Check your DeepL key, quota, and network connection."
     }
   },
   "readerPdf": {

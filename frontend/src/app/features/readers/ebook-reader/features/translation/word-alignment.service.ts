@@ -87,12 +87,13 @@ export class ReaderWordAlignmentService {
       .filter(span => span.dataset['sourceWordId'] === String(hit.word.id));
     spans.forEach(span => span.classList.add(TRANSLATION_WORD_ACTIVE_CLASS));
 
-    if (cfi) {
+    const savedAnnotation = cfi ? this.annotations.getAnnotationStyle(cfi) : undefined;
+    if (cfi && !savedAnnotation) {
       this.annotations.setTransientStyle(cfi, {color: TRANSLATION_WORD_HIGHLIGHT_COLOR, style: 'highlight'});
       view.addAnnotation({value: cfi});
     }
 
-    this.active = {cfi, spans, view};
+    this.active = {cfi: savedAnnotation ? null : cfi, spans, view};
     return true;
   }
 

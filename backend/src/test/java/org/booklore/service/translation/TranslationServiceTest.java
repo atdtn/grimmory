@@ -21,7 +21,9 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -179,6 +181,77 @@ class TranslationServiceTest {
         assertEquals("translated-Hello", result.getItems().get(1).getText());
         verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
         verify(cacheService, times(1)).save(eq(10L), anyString(), eq((String) null), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
+    }
+
+    @Test
+    @DisplayName("Should split texts longer than the DeepL text budget and merge the alignment")
+    void translate_whenTextExceedsTextBudget_shouldSplitAndMergeAlignment() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        String longText = IntStream.range(0, 6000)
+                .mapToObj(i -> "word" + i)
+                .collect(java.util.stream.Collectors.joining(" "));
+        TranslationRequest request = request(List.of(longText));
+        request.setAlign(true);
+
+        List<List<String>> sentBatches = new java.util.ArrayList<>();
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(true))).thenAnswer(invocation -> {
+            List<String> chunk = invocation.getArgument(1);
+            sentBatches.add(List.copyOf(chunk));
+            return echoResponse(chunk);
+        });
+
+        TranslationResponse result = service.translate(1L, 10L, request);
+
+        TranslationResponse.Item item = result.getItems().getFirst();
+        assertEquals(longText, item.getText());
+        assertNotNull(item.getAlignment());
+        assertEquals(6000, item.getAlignment().getSourceWords().size());
+        assertEquals(longText.length(), item.getAlignment().getSourceWords().getLast().getEnd());
+        assertEquals(6000, item.getAlignment().getSourceWords().stream()
+                .map(org.booklore.model.dto.TranslationAlignment.SourceWord::getId).distinct().count());
+        assertTrue(sentBatches.stream().mapToInt(List::size).sum() >= 2,
+                "a text over the budget must be split");
+        sentBatches.forEach(batch -> batch.forEach(text -> assertTrue(text.length() <= 100_000,
+                "no single DeepL text may exceed the request budget")));
+    }
+
+    @Test
+    @DisplayName("Should stop a batch before the character budget is exceeded")
+    void translate_shouldBatchByCharacterBudget() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        List<String> texts = IntStream.range(0, 20)
+                .mapToObj(i -> "text" + i + " " + "a".repeat(5000))
+                .toList();
+
+        List<List<String>> sentBatches = new java.util.ArrayList<>();
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false))).thenAnswer(invocation -> {
+            List<String> chunk = invocation.getArgument(1);
+            sentBatches.add(List.copyOf(chunk));
+            return echoResponse(chunk);
+        });
+
+        TranslationResponse result = service.translate(1L, 10L, request(texts));
+
+        assertEquals(20, result.getItems().size());
+        assertEquals(2, sentBatches.size());
+        assertEquals(20, sentBatches.stream().mapToInt(List::size).sum());
+        sentBatches.forEach(batch -> assertTrue(
+                batch.stream().mapToInt(String::length).sum() <= 100_000,
+                "batch must respect the character budget"));
+    }
+
+    private DeepLResponse echoResponse(List<String> chunk) {
+        DeepLResponse response = new DeepLResponse();
+        response.setTranslations(chunk.stream().map(text -> {
+            DeepLResponse.Translation translation = new DeepLResponse.Translation();
+            translation.setText(text);
+            return translation;
+        }).toList());
+        return response;
     }
 
     private TranslationRequest request(List<String> texts) {

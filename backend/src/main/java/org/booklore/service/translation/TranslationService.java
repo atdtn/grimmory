@@ -25,6 +25,8 @@ import java.util.Map;
 public class TranslationService {
 
     static final int MAX_TEXTS_PER_REQUEST = 50;
+    static final int MAX_REQUEST_CHARS = 100_000;
+    static final int MAX_TEXT_CHARS = 12_000;
         private static final String DEFAULT_TARGET_LANG = "RU";
 
     private final TranslationSettingsService settingsService;
@@ -95,37 +97,165 @@ public class TranslationService {
                 .filter(entry -> !cached.containsKey(entry.getKey()))
                 .toList();
 
-        Map<String, FreshTranslation> fresh = new HashMap<>();
-        for (int start = 0; start < misses.size(); start += MAX_TEXTS_PER_REQUEST) {
-            int end = Math.min(start + MAX_TEXTS_PER_REQUEST, misses.size());
-            List<Map.Entry<String, String>> chunk = misses.subList(start, end);
-            List<String> chunkTexts = chunk.stream().map(Map.Entry::getValue).toList();
-            List<DeepLWordTagger.Tagged> taggings = aligned
-                    ? chunkTexts.stream().map(DeepLWordTagger::tag).toList()
-                    : null;
-            List<String> requestTexts = aligned
-                    ? taggings.stream().map(DeepLWordTagger.Tagged::xml).toList()
-                    : chunkTexts;
+        List<PreparedText> prepared = new ArrayList<>();
+        for (Map.Entry<String, String> miss : misses) {
+            List<TextPart> parts = splitText(miss.getValue());
+            for (int partIndex = 0; partIndex < parts.size(); partIndex++) {
+                TextPart part = parts.get(partIndex);
+                DeepLWordTagger.Tagged tagging = aligned ? DeepLWordTagger.tag(part.text()) : null;
+                prepared.add(new PreparedText(miss.getKey(), partIndex, part.offset(), part.text(), tagging));
+            }
+        }
+
+        Map<String, List<PartResult>> resultsByHash = new HashMap<>();
+        for (List<PreparedText> batch : batches(prepared)) {
+            List<String> requestTexts = batch.stream()
+                    .map(text -> text.tagging() != null ? text.tagging().xml() : text.text())
+                    .toList();
 
             DeepLResponse deepLResponse = deepLClient.translate(apiKey, requestTexts, sourceLang, targetLang, aligned);
             List<DeepLResponse.Translation> translations = deepLResponse.getTranslations();
-            if (translations.size() != chunkTexts.size()) {
+            if (translations.size() != batch.size()) {
                 throw ApiError.INTERNAL_SERVER_ERROR.createException("DeepL returned an unexpected number of translations.");
             }
 
             for (int offset = 0; offset < translations.size(); offset++) {
+                PreparedText preparedText = batch.get(offset);
                 String rawText = translations.get(offset).getText();
-                TranslationAlignment alignment = aligned
-                        ? DeepLAlignmentParser.parse(rawText, taggings.get(offset).words())
+                TranslationAlignment alignment = preparedText.tagging() != null
+                        ? DeepLAlignmentParser.parse(rawText, preparedText.tagging().words())
                         : null;
                 String translatedText = alignment != null ? plainText(alignment) : rawText;
-                Map.Entry<String, String> miss = chunk.get(offset);
-                fresh.put(miss.getKey(), new FreshTranslation(translatedText, alignment));
-                cacheService.save(bookFileId, miss.getKey(), sourceLang, targetLang, aligned,
-                        miss.getValue(), translatedText, writeAlignment(alignment));
+                resultsByHash.computeIfAbsent(preparedText.hash(), key -> new ArrayList<>())
+                        .add(new PartResult(preparedText.partIndex(), preparedText.offset(), translatedText, alignment));
             }
         }
+
+        Map<String, FreshTranslation> fresh = new HashMap<>();
+        for (Map.Entry<String, String> miss : misses) {
+            List<PartResult> parts = resultsByHash.getOrDefault(miss.getKey(), List.of());
+            if (parts.isEmpty()) {
+                throw ApiError.INTERNAL_SERVER_ERROR.createException("DeepL returned no translation for a text.");
+            }
+            List<PartResult> ordered = new ArrayList<>(parts);
+            ordered.sort(java.util.Comparator.comparingInt(PartResult::partIndex));
+            FreshTranslation merged = mergeParts(ordered);
+            fresh.put(miss.getKey(), merged);
+            cacheService.save(bookFileId, miss.getKey(), sourceLang, targetLang, aligned,
+                    miss.getValue(), merged.text(), writeAlignment(merged.alignment()));
+        }
         return fresh;
+    }
+
+    private List<List<PreparedText>> batches(List<PreparedText> texts) {
+        List<List<PreparedText>> batches = new ArrayList<>();
+        List<PreparedText> current = new ArrayList<>();
+        int chars = 0;
+        for (PreparedText text : texts) {
+            int length = requestLength(text);
+            if (!current.isEmpty()
+                    && (current.size() == MAX_TEXTS_PER_REQUEST || chars + length > MAX_REQUEST_CHARS)) {
+                batches.add(current);
+                current = new ArrayList<>();
+                chars = 0;
+            }
+            current.add(text);
+            chars += length;
+        }
+        if (!current.isEmpty()) {
+            batches.add(current);
+        }
+        return batches;
+    }
+
+    private int requestLength(PreparedText text) {
+        return text.tagging() != null ? text.tagging().xml().length() : text.text().length();
+    }
+
+    static List<TextPart> splitText(String text) {
+        if (text.length() <= MAX_TEXT_CHARS) {
+            return List.of(new TextPart(0, text));
+        }
+        List<TextPart> parts = new ArrayList<>();
+        int cursor = 0;
+        while (cursor < text.length()) {
+            int limit = Math.min(cursor + MAX_TEXT_CHARS, text.length());
+            int end = limit >= text.length() ? text.length() : splitPoint(text, cursor, limit);
+            int contentStart = cursor;
+            while (contentStart < end && Character.isWhitespace(text.charAt(contentStart))) {
+                contentStart++;
+            }
+            int contentEnd = end;
+            while (contentEnd > contentStart && Character.isWhitespace(text.charAt(contentEnd - 1))) {
+                contentEnd--;
+            }
+            if (contentEnd > contentStart) {
+                parts.add(new TextPart(contentStart, text.substring(contentStart, contentEnd)));
+            }
+            cursor = end;
+        }
+        return parts;
+    }
+
+    private static int splitPoint(String text, int start, int limit) {
+        for (int index = limit; index > start; index--) {
+            if (Character.isWhitespace(text.charAt(index - 1))) {
+                return index;
+            }
+        }
+        return limit;
+    }
+
+    private FreshTranslation mergeParts(List<PartResult> parts) {
+        if (parts.size() == 1) {
+            PartResult only = parts.getFirst();
+            return new FreshTranslation(only.text(), only.alignment());
+        }
+
+        boolean aligned = parts.stream().anyMatch(part -> part.alignment() != null);
+        TranslationAlignment merged = aligned ? new TranslationAlignment() : null;
+        StringBuilder text = new StringBuilder();
+        int idOffset = 0;
+
+        for (int index = 0; index < parts.size(); index++) {
+            PartResult part = parts.get(index);
+            if (index > 0) {
+                text.append(' ');
+                if (merged != null) {
+                    merged.getSegments().add(segment(" ", null));
+                }
+            }
+            text.append(part.text());
+
+            TranslationAlignment partAlignment = part.alignment();
+            if (merged == null || partAlignment == null) {
+                continue;
+            }
+            int nextId = 0;
+            for (TranslationAlignment.SourceWord word : partAlignment.getSourceWords()) {
+                TranslationAlignment.SourceWord shifted = new TranslationAlignment.SourceWord();
+                shifted.setId(word.getId() + idOffset);
+                shifted.setStart(word.getStart() + part.offset());
+                shifted.setEnd(word.getEnd() + part.offset());
+                shifted.setText(word.getText());
+                merged.getSourceWords().add(shifted);
+                nextId = Math.max(nextId, word.getId() + 1);
+            }
+            for (TranslationAlignment.Segment source : partAlignment.getSegments()) {
+                merged.getSegments().add(segment(source.getText(),
+                        source.getSourceId() == null ? null : source.getSourceId() + idOffset));
+            }
+            idOffset += nextId;
+        }
+
+        return new FreshTranslation(text.toString(), merged);
+    }
+
+    private static TranslationAlignment.Segment segment(String text, Integer sourceId) {
+        TranslationAlignment.Segment segment = new TranslationAlignment.Segment();
+        segment.setText(text);
+        segment.setSourceId(sourceId);
+        return segment;
     }
 
     private String plainText(TranslationAlignment alignment) {
@@ -154,6 +284,16 @@ public class TranslationService {
         } catch (JsonProcessingException e) {
             return null;
         }
+    }
+
+    record TextPart(int offset, String text) {
+    }
+
+    private record PreparedText(
+            String hash, int partIndex, int offset, String text, DeepLWordTagger.Tagged tagging) {
+    }
+
+    private record PartResult(int partIndex, int offset, String text, TranslationAlignment alignment) {
     }
 
     private record FreshTranslation(String text, TranslationAlignment alignment) {

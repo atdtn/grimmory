@@ -1,5 +1,7 @@
 import {inject, Service, signal} from '@angular/core';
 import {concatMap, from, map, Subscription, tap} from 'rxjs';
+import {MessageService} from '@openng/optimus-ui/api';
+import {TranslocoService} from '@jsverse/transloco';
 import {TranslationApiService} from './translation-api.service';
 import {TranslationDomService} from './translation-dom.service';
 import {extractParagraphs, ParagraphExtraction} from './paragraph-text.util';
@@ -15,6 +17,8 @@ export class ChapterTranslationService {
   private readonly api = inject(TranslationApiService);
   private readonly dom = inject(TranslationDomService);
   private readonly stateService = inject(ReaderStateService);
+  private readonly messageService = inject(MessageService);
+  private readonly t = inject(TranslocoService);
 
   readonly status = signal<ChapterTranslationStatus>('idle');
 
@@ -74,7 +78,10 @@ export class ChapterTranslationService {
         batch.map(paragraph => paragraph.text),
         true
       ).pipe(map(response => ({batch, response})))),
-      tap({error: () => this.status.set('error')})
+      tap({error: (error: unknown) => {
+        this.status.set('error');
+        this.showError(error);
+      }})
     ).subscribe({
       next: ({batch, response}) => {
         if (generation !== this.generation || !doc.isConnected) {
@@ -107,5 +114,29 @@ export class ChapterTranslationService {
   private cancel(): void {
     this.subscription?.unsubscribe();
     this.subscription = null;
+  }
+
+  private showError(error: unknown): void {
+    this.messageService.add({
+      severity: 'error',
+      summary: this.t.translate('readerEbook.translation.chapterErrorSummary'),
+      detail: this.errorDetail(error),
+    });
+  }
+
+  private errorDetail(error: unknown): string {
+    if (typeof error === 'object' && error !== null && 'error' in error) {
+      const body = error.error;
+      if (typeof body === 'string' && body.trim()) {
+        return body;
+      }
+      if (typeof body === 'object' && body !== null && 'message' in body) {
+        const message = body.message;
+        if (typeof message === 'string' && message.trim()) {
+          return message;
+        }
+      }
+    }
+    return this.t.translate('readerEbook.translation.chapterErrorDetail');
   }
 }

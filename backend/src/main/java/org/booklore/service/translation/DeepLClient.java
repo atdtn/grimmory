@@ -8,6 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.util.LinkedHashMap;
@@ -55,6 +56,10 @@ public class DeepLClient {
             return response;
         } catch (RestClientResponseException e) {
             throw mapFailure(e);
+        } catch (RestClientException e) {
+            log.warn("DeepL request could not be completed: {}", e.getMessage());
+            throw ApiError.INTERNAL_SERVER_ERROR.createException(
+                    "DeepL is unreachable. Check the network connection and try again.");
         }
     }
 

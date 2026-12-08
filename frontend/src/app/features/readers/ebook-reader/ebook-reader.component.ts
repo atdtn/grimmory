@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, CUSTOM_ELEMENTS_SCHEMA, DestroyRef, effect, HostListener, inject, OnInit, signal, ViewChild} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, CUSTOM_ELEMENTS_SCHEMA, DestroyRef, effect, HostListener, inject, OnInit, signal, ViewChild} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {forkJoin, from, Observable, of, throwError} from 'rxjs';
 import {catchError, map, switchMap, tap} from 'rxjs/operators';
@@ -118,6 +118,8 @@ export class EbookReaderComponent implements OnInit {
   public viewManager = inject(ReaderViewManagerService);
   public stateService = inject(ReaderStateService);
 
+  private readonly translationEnabled = computed(() => this.stateService.state().translationEnabled);
+
   protected bookId!: number;
   protected bookFileId!: number;
   protected readonly translationConfigured = signal(false);
@@ -192,7 +194,7 @@ export class EbookReaderComponent implements OnInit {
     });
 
     effect(() => {
-      const enabled = this.stateService.state().translationEnabled;
+      const enabled = this.translationEnabled();
       if (!enabled) {
         this.wordAlignment.clear();
       }

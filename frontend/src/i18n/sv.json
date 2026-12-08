@@ -4004,7 +4004,9 @@
       "title": "",
       "loading": "",
       "close": "",
-      "errorHint": ""
+      "errorHint": "",
+      "chapterErrorSummary": "",
+      "chapterErrorDetail": ""
     }
   },
   "readerPdf": {

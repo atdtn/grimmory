@@ -19,6 +19,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -80,9 +81,21 @@ class DeepLClientTest {
     }
 
     @Test
-    @DisplayName("Should map DeepL quota errors to a clear API failure")
-    void translate_whenQuotaExhausted_shouldThrowMappedException() {
+    @DisplayName("Should map network failures to DeepL into a clear API failure")
+    void translate_whenDeepLUnreachable_shouldThrowMappedException() {
         server.expect(requestTo("https://api-free.deepl.com/v2/translate"))
+                .andRespond(withException(new java.io.IOException("connection reset")));
+
+        APIException thrown = assertThrows(APIException.class,
+                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false));
+
+        assertEquals(500, thrown.getStatus().value());
+        assertTrue(thrown.getMessage().contains("unreachable"));
+    }
+
+    @Test
+    @DisplayName("Should map DeepL quota errors to a clear API failure")
+    void translate_whenQuotaExhausted_shouldThrowMappedException() {        server.expect(requestTo("https://api-free.deepl.com/v2/translate"))
                 .andRespond(withStatus(org.springframework.http.HttpStatusCode.valueOf(456))
                         .body("Quota exceeded"));
 

@@ -145,6 +145,28 @@ describe('ReaderWordAlignmentService', () => {
     expect(range.toString()).toBe('brave');
   });
 
+  it('leaves a saved annotation that shares the word CFI untouched', () => {
+    const paragraph = translatedParagraph();
+    const savedView = {addAnnotation: vi.fn(), deleteAnnotation: vi.fn(), showAnnotation: vi.fn()};
+    annotations.addAnnotation(savedView, {value: 'cfi-word', color: '#f97316', style: 'underline'});
+
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(true);
+
+    expect(view.addAnnotation).not.toHaveBeenCalled();
+    expect(annotations.getAnnotationStyle('cfi-word')).toEqual({color: '#f97316', style: 'underline'});
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+
+    doc.body.insertAdjacentHTML('beforeend', '<p>Plain paragraph</p>');
+    installCaretRangeAt(doc.querySelectorAll('p')[1].firstChild as Text, 2);
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(false);
+
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
+    expect(annotations.getAnnotationStyle('cfi-word')).toEqual({color: '#f97316', style: 'underline'});
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
   it('returns false when the caret is unavailable or no view is supplied', () => {
     translatedParagraph();
 
