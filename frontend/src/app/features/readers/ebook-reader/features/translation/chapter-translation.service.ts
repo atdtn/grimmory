@@ -3,6 +3,7 @@ import {concatMap, from, map, Subscription, tap} from 'rxjs';
 import {TranslationApiService} from './translation-api.service';
 import {TranslationDomService} from './translation-dom.service';
 import {extractParagraphs, ParagraphExtraction} from './paragraph-text.util';
+import {isLikelyTargetLanguage} from './language.util';
 import {ReaderStateService} from '../../state/reader-state.service';
 
 export type ChapterTranslationStatus = 'idle' | 'loading' | 'done' | 'error';
@@ -56,7 +57,7 @@ export class ChapterTranslationService {
   private translateDocument(doc: Document): void {
     this.cancel();
     const generation = ++this.generation;
-    const paragraphs = extractParagraphs(doc);
+    const paragraphs = extractParagraphs(doc).filter(paragraph => !isLikelyTargetLanguage(paragraph.text));
     if (paragraphs.length === 0) {
       this.status.set('done');
       return;

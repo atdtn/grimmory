@@ -114,7 +114,7 @@ class TranslationServiceTest {
 
         List<String> texts = IntStream.range(0, 120).mapToObj(i -> "text-" + i).toList();
 
-        when(deepLClient.translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             DeepLResponse response = new DeepLResponse();
             response.setTranslations(chunk.stream().map(text -> {
@@ -131,7 +131,7 @@ class TranslationServiceTest {
         assertEquals(0, result.getItems().getFirst().getIndex());
         assertEquals("translated-text-0", result.getItems().getFirst().getText());
         assertEquals(119, result.getItems().getLast().getIndex());
-        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean());
+        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
     }
 
     @Test
@@ -145,7 +145,7 @@ class TranslationServiceTest {
                 .sourceHash(hash)
                 .translatedText("Привет")
                 .build();
-        when(cacheService.findCached(eq(10L), anyCollection(), eq("EN"), eq("RU"), eq(false)))
+        when(cacheService.findCached(eq(10L), anyCollection(), eq((String) null), eq("RU"), eq(false)))
                 .thenReturn(java.util.Map.of(hash, cached));
 
         TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
@@ -161,7 +161,7 @@ class TranslationServiceTest {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
 
-        when(deepLClient.translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             DeepLResponse response = new DeepLResponse();
             response.setTranslations(chunk.stream().map(text -> {
@@ -177,8 +177,8 @@ class TranslationServiceTest {
         assertEquals(2, result.getItems().size());
         assertEquals("translated-Hello", result.getItems().get(0).getText());
         assertEquals("translated-Hello", result.getItems().get(1).getText());
-        verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean());
-        verify(cacheService, times(1)).save(eq(10L), anyString(), eq("EN"), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
+        verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
+        verify(cacheService, times(1)).save(eq(10L), anyString(), eq((String) null), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
     }
 
     private TranslationRequest request(List<String> texts) {

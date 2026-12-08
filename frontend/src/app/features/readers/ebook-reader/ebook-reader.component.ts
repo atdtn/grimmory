@@ -41,6 +41,7 @@ import {TranslationPopoverComponent} from './features/translation/translation-po
 import {TranslationSelectionService} from './features/translation/translation-selection.service';
 import {TranslationSettingsService} from '../../settings/reader-preferences/translation-settings.service';
 import {ChapterTranslationService} from './features/translation/chapter-translation.service';
+import {bookMatchesTargetLanguage, isLikelyTargetLanguage} from './features/translation/language.util';
 
 interface PendingInitialChapterRestore {
   href: string;
@@ -651,6 +652,10 @@ export class EbookReaderComponent implements OnInit {
   handleSelectionAction(action: TextSelectionAction): void {
     if (action.type === 'translate') {
       const selection = this.selectionState();
+      if (isLikelyTargetLanguage(selection.selectedText)) {
+        this.selectionService.handleAction({type: 'dismiss'});
+        return;
+      }
       this.selectionService.handleAction({type: 'dismiss'});
       this.translationSelection.translate(
         this.bookId,
@@ -684,7 +689,9 @@ export class EbookReaderComponent implements OnInit {
     this.translationSettings.getSettings().pipe(
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
-      next: settings => this.translationConfigured.set(settings.configured ?? false),
+      next: settings => this.translationConfigured.set(
+        (settings.configured ?? false) && !bookMatchesTargetLanguage(this.book()?.metadata?.language)
+      ),
       error: () => this.translationConfigured.set(false)
     });
   }

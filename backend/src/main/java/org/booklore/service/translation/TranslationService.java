@@ -25,8 +25,7 @@ import java.util.Map;
 public class TranslationService {
 
     static final int MAX_TEXTS_PER_REQUEST = 50;
-    private static final String DEFAULT_SOURCE_LANG = "EN";
-    private static final String DEFAULT_TARGET_LANG = "RU";
+        private static final String DEFAULT_TARGET_LANG = "RU";
 
     private final TranslationSettingsService settingsService;
     private final DeepLClient deepLClient;
@@ -50,7 +49,7 @@ public class TranslationService {
             throw ApiError.GENERIC_BAD_REQUEST.createException("Texts to translate are required.");
         }
 
-        String sourceLang = normalizeLang(request.getSourceLang(), DEFAULT_SOURCE_LANG);
+        String sourceLang = normalizeSourceLang(request.getSourceLang());
         String targetLang = normalizeLang(request.getTargetLang(), DEFAULT_TARGET_LANG);
         boolean aligned = request.isAlign();
 
@@ -158,6 +157,10 @@ public class TranslationService {
     }
 
     private record FreshTranslation(String text, TranslationAlignment alignment) {
+    }
+
+    private String normalizeSourceLang(String lang) {
+        return lang == null || lang.isBlank() ? null : lang.trim().toUpperCase();
     }
 
     private String normalizeLang(String lang, String fallback) {

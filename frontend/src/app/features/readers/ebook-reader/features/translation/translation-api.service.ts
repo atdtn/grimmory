@@ -27,7 +27,7 @@ export interface TranslationResponse {
 
 interface TranslationRequestPayload {
   texts: string[];
-  sourceLang: string;
+  sourceLang: string | null;
   targetLang: string;
   align: boolean;
 }
@@ -42,7 +42,7 @@ export class TranslationApiService {
     bookFileId: number,
     texts: string[],
     align = false,
-    sourceLang = 'EN',
+    sourceLang: string | null = null,
     targetLang = 'RU'
   ): Observable<TranslationResponse> {
     const payload: TranslationRequestPayload = {texts, sourceLang, targetLang, align};

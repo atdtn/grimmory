@@ -9,7 +9,7 @@ import java.util.List;
 public class TranslationRequest {
     @NotEmpty
     private List<String> texts;
-    private String sourceLang = "EN";
+    private String sourceLang;
     private String targetLang = "RU";
     private boolean align = false;
 }
