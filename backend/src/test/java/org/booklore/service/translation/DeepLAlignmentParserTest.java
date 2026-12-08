@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,7 +50,7 @@ class DeepLAlignmentParserTest {
         TranslationAlignment alignment = DeepLAlignmentParser.parse(
                 "<x id=\"2\">три</x> <x id=\"2\">трижды</x> <x id=\"9\">?</x> и", tagged.words());
 
-        assertEquals(List.of(2, 2, 9), alignment.getSegments().stream()
+        assertEquals(List.of(2, 2), alignment.getSegments().stream()
                 .map(TranslationAlignment.Segment::getSourceId)
                 .filter(id -> id != null)
                 .toList());
@@ -61,9 +62,50 @@ class DeepLAlignmentParserTest {
         DeepLWordTagger.Tagged tagged = DeepLWordTagger.tag("Hello");
         TranslationAlignment malformed = DeepLAlignmentParser.parse("<x id=\"0\">broken", tagged.words());
         assertEquals(1, malformed.getSegments().size());
+        assertEquals("broken", malformed.getSegments().get(0).getText());
         assertNull(malformed.getSegments().get(0).getSourceId());
 
         TranslationAlignment empty = DeepLAlignmentParser.parse(null, tagged.words());
         assertTrue(empty.getSegments().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Removes self-closing and nested tags from the visible text")
+    void parse_shouldStripSelfClosingAndNestedTags() {
+        DeepLWordTagger.Tagged tagged = DeepLWordTagger.tag("one two");
+        TranslationAlignment alignment = DeepLAlignmentParser.parse(
+                "<x id=\"1\"/><x id=\"0\"><x id=\"1\">two</x></x>", tagged.words());
+
+        alignment.getSegments().forEach(segment -> {
+            assertFalse(segment.getText().contains("<x"), segment.getText());
+            assertFalse(segment.getText().contains("</x>"), segment.getText());
+        });
+        assertTrue(alignment.getSegments().stream()
+                .anyMatch(segment -> "two".equals(segment.getText())
+                        && Integer.valueOf(0).equals(segment.getSourceId())));
+    }
+
+    @Test
+    @DisplayName("Drops unknown, oversized and unclosed tag ids without throwing")
+    void parse_shouldDropUnknownAndUnclosedTagIds() {
+        DeepLWordTagger.Tagged tagged = DeepLWordTagger.tag("one");
+        TranslationAlignment alignment = DeepLAlignmentParser.parse(
+                "<x id=\"99999999999999999999\">a</x><x id=\"7\">b</x><x id=\"0\">c", tagged.words());
+
+        alignment.getSegments().forEach(segment -> assertFalse(segment.getText().contains("<x")));
+        assertNull(alignment.getSegments().get(0).getSourceId());
+        assertNull(alignment.getSegments().get(1).getSourceId());
+        assertEquals("c", alignment.getSegments().get(2).getText());
+        assertNull(alignment.getSegments().get(2).getSourceId());
+    }
+
+    @Test
+    @DisplayName("Decodes numeric character entities")
+    void parse_shouldDecodeNumericEntities() {
+        DeepLWordTagger.Tagged tagged = DeepLWordTagger.tag("it's");
+        TranslationAlignment alignment = DeepLAlignmentParser.parse(
+                "<x id=\"0\">it&#39;s &#x41;</x>", tagged.words());
+
+        assertEquals("it's A", alignment.getSegments().getFirst().getText());
     }
 }
