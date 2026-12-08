@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -31,6 +32,8 @@ public class TranslationService {
     static final int MAX_REQUEST_BYTES = 120_000;
     static final int MAX_TEXT_CHARS = 12_000;
     static final String AUTO_SOURCE_LANG = "AUTO";
+    static final int MAX_TEXTS = 200;
+    static final int MAX_TOTAL_TEXT_CHARS = 400_000;
         private static final String DEFAULT_TARGET_LANG = "RU";
 
     private final TranslationSettingsService settingsService;
@@ -52,6 +55,15 @@ public class TranslationService {
         List<String> texts = request.getTexts();
         if (texts == null || texts.isEmpty()) {
             throw ApiError.GENERIC_BAD_REQUEST.createException("Texts to translate are required.");
+        }
+        if (texts.stream().anyMatch(Objects::isNull)) {
+            throw ApiError.GENERIC_BAD_REQUEST.createException("Texts to translate must not contain null values.");
+        }
+        if (texts.size() > MAX_TEXTS) {
+            throw ApiError.GENERIC_BAD_REQUEST.createException("Too many texts to translate in one request.");
+        }
+        if (texts.stream().mapToLong(String::length).sum() > MAX_TOTAL_TEXT_CHARS) {
+            throw ApiError.GENERIC_BAD_REQUEST.createException("The texts to translate are too large for one request.");
         }
 
         String deepLSourceLang = normalizeSourceLang(request.getSourceLang());

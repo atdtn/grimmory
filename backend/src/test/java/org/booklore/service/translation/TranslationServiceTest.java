@@ -123,6 +123,44 @@ class TranslationServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject a text list containing nulls instead of failing with NPE")
+    void translate_whenTextsContainNull_shouldReject() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        APIException thrown = assertThrows(APIException.class,
+                () -> service.translate(1L, 10L, request(java.util.Arrays.asList("Hello", null))));
+
+        assertEquals(400, thrown.getStatus().value());
+    }
+
+    @Test
+    @DisplayName("Should reject more texts than the request limit")
+    void translate_whenTooManyTexts_shouldReject() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        List<String> texts = IntStream.range(0, 201).mapToObj(i -> "text-" + i).toList();
+
+        APIException thrown = assertThrows(APIException.class, () -> service.translate(1L, 10L, request(texts)));
+
+        assertEquals(400, thrown.getStatus().value());
+    }
+
+    @Test
+    @DisplayName("Should reject a request whose total text length is too large")
+    void translate_whenTotalTextLengthTooLarge_shouldReject() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        List<String> texts = List.of("a".repeat(200_001), "b".repeat(200_001));
+
+        APIException thrown = assertThrows(APIException.class, () -> service.translate(1L, 10L, request(texts)));
+
+        assertEquals(400, thrown.getStatus().value());
+    }
+
+    @Test
     @DisplayName("Should reject an empty text list")
     void translate_whenTextsEmpty_shouldReject() {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
