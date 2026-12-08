@@ -3,6 +3,7 @@ package org.booklore.service.translation;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.booklore.exception.ApiError;
 import org.booklore.model.dto.DeepLResponse;
 import org.booklore.model.dto.TranslationAlignment;
@@ -12,6 +13,7 @@ import org.booklore.model.entity.BookFileEntity;
 import org.booklore.model.entity.TranslationCacheEntity;
 import org.booklore.model.enums.BookFileType;
 import org.booklore.repository.BookFileRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -20,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TranslationService {
@@ -144,8 +147,12 @@ public class TranslationService {
             ordered.sort(java.util.Comparator.comparingInt(PartResult::partIndex));
             FreshTranslation merged = mergeParts(ordered);
             fresh.put(miss.getKey(), merged);
-            cacheService.save(bookFileId, miss.getKey(), cacheSourceLang, targetLang, aligned,
-                    miss.getValue(), merged.text(), writeAlignment(merged.alignment()));
+            try {
+                cacheService.save(bookFileId, miss.getKey(), cacheSourceLang, targetLang, aligned,
+                        miss.getValue(), merged.text(), writeAlignment(merged.alignment()));
+            } catch (DataIntegrityViolationException e) {
+                log.debug("Translation cache entry already exists for hash {}", miss.getKey());
+            }
         }
         return fresh;
     }

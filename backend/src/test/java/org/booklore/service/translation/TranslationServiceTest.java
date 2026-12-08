@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
 import java.util.Optional;
@@ -24,11 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -242,6 +246,22 @@ class TranslationServiceTest {
         sentBatches.forEach(batch -> assertTrue(
                 batch.stream().mapToInt(String::length).sum() <= 100_000,
                 "batch must respect the character budget"));
+    }
+
+    @Test
+    @DisplayName("Should still return translations when a concurrent cache insert wins the race")
+    void translate_whenCacheSaveLosesRace_shouldStillReturnTranslations() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+                .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
+        doThrow(new DataIntegrityViolationException("duplicate"))
+                .when(cacheService).save(anyLong(), anyString(), anyString(), anyString(), anyBoolean(),
+                        anyString(), anyString(), any());
+
+        TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
+
+        assertEquals("Hello", result.getItems().getFirst().getText());
     }
 
     @Test
