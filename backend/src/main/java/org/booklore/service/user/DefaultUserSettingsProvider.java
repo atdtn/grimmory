@@ -93,6 +93,7 @@ public class DefaultUserSettingsProvider {
                 .flow("paginated")
                 .tapToTurnPage(true)
                 .selectionPopupsEnabled(true)
+                .translationEnabled(false)
                 .build();
     }
 

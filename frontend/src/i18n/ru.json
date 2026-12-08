@@ -3911,7 +3911,8 @@
       "darkMode": "Тёмный режим",
       "fontSize": "Размер шрифта",
       "lineSpacing": "Межстрочный интервал",
-      "moreSettings": "Дополнительные настройки"
+      "moreSettings": "Дополнительные настройки",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Поиск",

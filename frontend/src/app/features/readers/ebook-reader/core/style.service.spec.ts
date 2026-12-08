@@ -53,6 +53,7 @@ describe('ReaderStyleService', () => {
       flow: 'paginated',
       tapToTurnPage: true,
       selectionPopupsEnabled: true,
+      translationEnabled: false,
     });
 
     expect(epubCustomFontService.getCustomFontById).toHaveBeenCalledWith(7);
@@ -80,6 +81,7 @@ describe('ReaderStyleService', () => {
       flow: 'scrolled',
       tapToTurnPage: true,
       selectionPopupsEnabled: true,
+      translationEnabled: false,
     });
 
     expect(epubCustomFontService.getCustomFontById).not.toHaveBeenCalled();
@@ -111,6 +113,7 @@ describe('ReaderStyleService', () => {
       flow: 'paginated',
       tapToTurnPage: true,
       selectionPopupsEnabled: true,
+      translationEnabled: false,
     });
 
     expect(renderer.setAttribute).toHaveBeenCalledWith('max-column-count', 3);
@@ -135,6 +138,7 @@ describe('ReaderStyleService', () => {
       flow: 'scrolled',
       tapToTurnPage: true,
       selectionPopupsEnabled: true,
+      translationEnabled: false,
     });
 
     expect(renderer.removeAttribute).toHaveBeenCalledWith('margin');
@@ -153,6 +157,7 @@ describe('ReaderStyleService', () => {
       flow: 'scrolled',
       tapToTurnPage: true,
       selectionPopupsEnabled: true,
+      translationEnabled: false,
     })).not.toThrow();
   });
 });

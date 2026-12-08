@@ -1,0 +1,57 @@
+import {beforeEach, describe, expect, it} from 'vitest';
+import {TranslationDomService} from './translation-dom.service';
+import {extractParagraphs, TRANSLATION_BLOCK_CLASS} from './paragraph-text.util';
+
+describe('TranslationDomService', () => {
+  let service: TranslationDomService;
+  let doc: Document;
+
+  beforeEach(() => {
+    service = new TranslationDomService();
+    doc = document.implementation.createHTMLDocument('book');
+  });
+
+  it('appends the translation block as the last child without touching existing nodes', () => {
+    doc.body.innerHTML = '<p>Hello world</p>';
+    const paragraph = doc.querySelector('p')!;
+    const originalChildren = Array.from(paragraph.childNodes);
+    const [extraction] = extractParagraphs(doc);
+
+    service.setTranslation(extraction, 'Привет мир');
+
+    const block = paragraph.lastElementChild!;
+    expect(block.classList.contains(TRANSLATION_BLOCK_CLASS)).toBe(true);
+    expect(block.textContent).toBe('Привет мир');
+    originalChildren.forEach((node, index) => expect(paragraph.childNodes[index]).toBe(node));
+    expect(paragraph.childNodes).toHaveLength(originalChildren.length + 1);
+  });
+
+  it('updates an existing block instead of duplicating it', () => {
+    doc.body.innerHTML = '<p>Hello</p>';
+    const [extraction] = extractParagraphs(doc);
+
+    service.setTranslation(extraction, 'Привет');
+    service.setTranslation(extraction, 'Здравствуй');
+
+    expect(doc.querySelectorAll(`.${TRANSLATION_BLOCK_CLASS}`)).toHaveLength(1);
+    expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)!.textContent).toBe('Здравствуй');
+  });
+
+  it('hides translations without removing them', () => {
+    doc.body.innerHTML = '<p>Hello</p>';
+    const [extraction] = extractParagraphs(doc);
+    service.setTranslation(extraction, 'Привет');
+
+    service.setVisible(doc, false);
+
+    expect(doc.documentElement.classList.contains('grimmory-translations-hidden')).toBe(true);
+    expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).not.toBeNull();
+  });
+
+  it('injects the stylesheet only once', () => {
+    service.setVisible(doc, true);
+    service.setVisible(doc, false);
+
+    expect(doc.querySelectorAll('#grimmory-translation-styles')).toHaveLength(1);
+  });
+});

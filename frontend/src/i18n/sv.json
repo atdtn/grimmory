@@ -3898,7 +3898,8 @@
       "darkMode": "Mörkt läge",
       "fontSize": "Textstorlek",
       "lineSpacing": "Radavstånd",
-      "moreSettings": "Fler inställningar"
+      "moreSettings": "Fler inställningar",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Sök",

@@ -3807,7 +3807,8 @@
       "darkMode": "Dark Mode",
       "fontSize": "Font Size",
       "lineSpacing": "Line Spacing",
-      "moreSettings": "More Settings"
+      "moreSettings": "More Settings",
+      "translation": "Translation"
     },
     "panel": {
       "searchTitle": "Search",

@@ -132,6 +132,14 @@ export class ReaderViewManagerService {
     });
   }
 
+  getCurrentContents(): { index: number; doc: Document }[] {
+    return this.view?.renderer?.getContents() ?? [];
+  }
+
+  isFixedLayout(): boolean {
+    return this.view?.isFixedLayout ?? false;
+  }
+
   loadEpub(epubPath: string): Observable<void> {
     if (!this.view) {
       return throwError(() => new Error('View not created'));

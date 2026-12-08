@@ -3898,7 +3898,8 @@
       "darkMode": "Modalità scura",
       "fontSize": "Dimensione font",
       "lineSpacing": "Interlinea",
-      "moreSettings": "Altre impostazioni"
+      "moreSettings": "Altre impostazioni",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Cerca",

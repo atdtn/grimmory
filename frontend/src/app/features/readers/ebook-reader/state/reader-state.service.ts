@@ -21,6 +21,7 @@ export interface ReaderState {
   flow: 'paginated' | 'scrolled';
   tapToTurnPage: boolean;
   selectionPopupsEnabled: boolean;
+  translationEnabled: boolean;
 }
 
 interface LegacyViewerSetting {
@@ -61,6 +62,7 @@ export class ReaderStateService {
     flow: 'paginated',
     tapToTurnPage: true,
     selectionPopupsEnabled: true,
+    translationEnabled: false,
   };
 
   private readonly _state = signal<ReaderState>(this.defaultState);
@@ -135,6 +137,7 @@ export class ReaderStateService {
         if (settings.isDark != null) newState.isDark = settings.isDark;
         newState.tapToTurnPage = globalSettings.tapToTurnPage ?? true;
         newState.selectionPopupsEnabled = globalSettings.selectionPopupsEnabled ?? true;
+        newState.translationEnabled = globalSettings.translationEnabled ?? false;
         if (settings.flow) newState.flow = settings.flow;
         if (settings.theme) {
           const theme = this.themes.find(t => t.name === settings.theme);
@@ -243,6 +246,10 @@ export class ReaderStateService {
 
   setTapToTurnPage(enabled: boolean): void {
     this.updateState({tapToTurnPage: enabled});
+  }
+
+  setTranslationEnabled(enabled: boolean): void {
+    this.updateState({translationEnabled: enabled});
   }
 
   private updateState(partial: Partial<ReaderState>): void {

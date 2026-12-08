@@ -3898,7 +3898,8 @@
       "darkMode": "Temni način",
       "fontSize": "Velikost pisave",
       "lineSpacing": "Razmik med vrsticami",
-      "moreSettings": "Več nastavitev"
+      "moreSettings": "Več nastavitev",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Iskanje",

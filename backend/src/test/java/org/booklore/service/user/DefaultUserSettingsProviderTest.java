@@ -28,6 +28,15 @@ class DefaultUserSettingsProviderTest {
     }
 
     @Test
+    void ebookReaderDefaults_shouldDisableTranslation() {
+        Object value = provider.getDefaultValue(UserSettingKey.EBOOK_READER_SETTING);
+
+        BookLoreUser.UserSettings.EbookReaderSetting setting =
+                assertInstanceOf(BookLoreUser.UserSettings.EbookReaderSetting.class, value);
+        assertEquals(Boolean.FALSE, setting.getTranslationEnabled());
+    }
+
+    @Test
     void ebookReaderDefaults_shouldEnableSelectionPopups() {
         Object value = provider.getDefaultValue(UserSettingKey.EBOOK_READER_SETTING);
 

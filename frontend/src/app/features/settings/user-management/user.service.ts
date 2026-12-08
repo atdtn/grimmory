@@ -189,6 +189,7 @@ export interface EbookReaderSetting {
   flow: 'paginated' | 'scrolled';
   tapToTurnPage?: boolean;
   selectionPopupsEnabled?: boolean;
+  translationEnabled?: boolean;
 }
 
 export interface EpubReaderSetting {

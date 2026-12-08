@@ -40,6 +40,7 @@ import {isTouchScreen, setupReaderEdges} from '../shared/reader-edges.util';
 import {TranslationPopoverComponent} from './features/translation/translation-popover.component';
 import {TranslationSelectionService} from './features/translation/translation-selection.service';
 import {TranslationSettingsService} from '../../settings/reader-preferences/translation-settings.service';
+import {ChapterTranslationService} from './features/translation/chapter-translation.service';
 
 interface PendingInitialChapterRestore {
   href: string;
@@ -79,7 +80,8 @@ interface PendingInitialChapterRestore {
     ReaderLeftSidebarService,
     ReaderHeaderService,
     ReaderNoteService,
-    TranslationSelectionService
+    TranslationSelectionService,
+    ChapterTranslationService
   ],
   templateUrl: './ebook-reader.component.html',
   styleUrls: ['./ebook-reader.component.scss'],
@@ -103,7 +105,7 @@ export class EbookReaderComponent implements OnInit {
   private readonly noteService = inject(ReaderNoteService);
   private readonly translationSelection = inject(TranslationSelectionService);
   private readonly translationSettings = inject(TranslationSettingsService);
-  protected readonly translationConfigured = signal(false);
+  private readonly chapterTranslation = inject(ChapterTranslationService);
   private readonly wakeLockService = inject(WakeLockService);
   private readonly messageService = inject(MessageService);
   private readonly pageTitle = inject(PageTitleService);
@@ -115,6 +117,7 @@ export class EbookReaderComponent implements OnInit {
 
   protected bookId!: number;
   protected bookFileId!: number;
+  protected readonly translationConfigured = signal(false);
   protected altBookType?: string;
 
   private hasLoadedOnce = false;
@@ -160,6 +163,7 @@ export class EbookReaderComponent implements OnInit {
       this.leftSidebarService.reset();
       this.headerService.reset();
       this.noteService.reset();
+      this.chapterTranslation.reset();
       this.epubCustomFontService.cleanup();
 
       if (this.immersiveAutoHideTimer) clearTimeout(this.immersiveAutoHideTimer);
@@ -181,6 +185,12 @@ export class EbookReaderComponent implements OnInit {
     effect(() => {
       this.sidebarService.bookmarks();
       this.updateBookmarkIndicator();
+    });
+
+    effect(() => {
+      const enabled = this.stateService.state().translationEnabled;
+      const doc = this.viewManager.getCurrentContents()[0]?.doc ?? null;
+      this.chapterTranslation.setEnabled(doc, enabled);
     });
   }
 
@@ -256,6 +266,7 @@ export class EbookReaderComponent implements OnInit {
       }),
       switchMap(([, , {book, bookType, bookFileId}]) => {
         this.bookFileId = bookFileId!;
+        this.chapterTranslation.initialize(this.bookId, this.bookFileId);
         this.progressService.initialize(this.bookId, bookType, bookFileId);
         this.selectionService.initialize(this.bookId);
         this.loadTranslationSettings();
@@ -328,6 +339,7 @@ export class EbookReaderComponent implements OnInit {
             this.applyStyles();
             this.sidebarService.updateChapters();
             this.updateSectionFractions();
+            this.chapterTranslation.onSectionLoad(event.detail?.doc);
             break;
           case 'relocate':
             this.requestAutoFullscreen();

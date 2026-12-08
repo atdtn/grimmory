@@ -220,6 +220,34 @@ describe('ReaderStateService', () => {
     expect(service.state().selectionPopupsEnabled).toBe(true);
   });
 
+  it('defaults translation to disabled when the setting is absent', async () => {
+    userService.getMyself.mockReturnValue(of({
+      userSettings: {
+        perBookSetting: {epub: 'Global'},
+        ebookReaderSetting: {fontSize: 16},
+      }
+    }));
+    bookService.getBookSetting.mockReturnValue(of({ebookSettings: {}}));
+
+    await firstValueFrom(service.initializeState(1, 2));
+
+    expect(service.state().translationEnabled).toBe(false);
+  });
+
+  it('applies enabled translation from the user profile', async () => {
+    userService.getMyself.mockReturnValue(of({
+      userSettings: {
+        perBookSetting: {epub: 'Global'},
+        ebookReaderSetting: {fontSize: 16, translationEnabled: true},
+      }
+    }));
+    bookService.getBookSetting.mockReturnValue(of({ebookSettings: {}}));
+
+    await firstValueFrom(service.initializeState(1, 2));
+
+    expect(service.state().translationEnabled).toBe(true);
+  });
+
   it('applies disabled selection popups from the user profile', async () => {
     userService.getMyself.mockReturnValue(of({
       userSettings: {

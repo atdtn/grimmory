@@ -27,6 +27,16 @@
         </div>
       </div>
 
+      <!-- Translation -->
+      <div class="control">
+        <span>{{ t('translation') }}</span>
+        <div class="control-right">
+          <button type="button" class="switch" [class.active]="state.translationEnabled" (click)="toggleTranslation()">
+            <span class="slider"></span>
+          </button>
+        </div>
+      </div>
+
       <!-- Line Spacing -->
       <div class="control">
         <span>{{ t('lineSpacing') }}</span>

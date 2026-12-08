@@ -1,0 +1,109 @@
+import {inject, Service, signal} from '@angular/core';
+import {concatMap, from, map, Subscription, tap} from 'rxjs';
+import {TranslationApiService} from './translation-api.service';
+import {TranslationDomService} from './translation-dom.service';
+import {extractParagraphs, ParagraphExtraction} from './paragraph-text.util';
+import {ReaderStateService} from '../../state/reader-state.service';
+
+export type ChapterTranslationStatus = 'idle' | 'loading' | 'done' | 'error';
+
+@Service()
+export class ChapterTranslationService {
+  private static readonly MAX_PARAGRAPHS_PER_REQUEST = 50;
+
+  private readonly api = inject(TranslationApiService);
+  private readonly dom = inject(TranslationDomService);
+  private readonly stateService = inject(ReaderStateService);
+
+  readonly status = signal<ChapterTranslationStatus>('idle');
+
+  private bookId = 0;
+  private bookFileId = 0;
+  private generation = 0;
+  private subscription: Subscription | null = null;
+
+  initialize(bookId: number, bookFileId: number): void {
+    this.bookId = bookId;
+    this.bookFileId = bookFileId;
+  }
+
+  onSectionLoad(doc: Document | null | undefined): void {
+    if (!doc || !this.stateService.state().translationEnabled) {
+      return;
+    }
+    this.translateDocument(doc);
+  }
+
+  setEnabled(doc: Document | null, enabled: boolean): void {
+    if (!doc) {
+      return;
+    }
+    if (!enabled) {
+      this.cancel();
+      this.dom.setVisible(doc, false);
+      this.status.set('idle');
+      return;
+    }
+    this.translateDocument(doc);
+  }
+
+  reset(): void {
+    this.cancel();
+    this.generation = 0;
+    this.status.set('idle');
+  }
+
+  private translateDocument(doc: Document): void {
+    this.cancel();
+    const generation = ++this.generation;
+    const paragraphs = extractParagraphs(doc);
+    if (paragraphs.length === 0) {
+      this.status.set('done');
+      return;
+    }
+
+    this.dom.setVisible(doc, true);
+    this.status.set('loading');
+
+    const batches = this.batches(paragraphs);
+    this.subscription = from(batches).pipe(
+      concatMap(batch => this.api.translate(
+        this.bookId,
+        this.bookFileId,
+        batch.map(paragraph => paragraph.text)
+      ).pipe(map(response => ({batch, response})))),
+      tap({error: () => this.status.set('error')})
+    ).subscribe({
+      next: ({batch, response}) => {
+        if (generation !== this.generation || !doc.isConnected) {
+          return;
+        }
+        for (const item of response.items) {
+          const paragraph = batch[item.index];
+          if (paragraph && item.text) {
+            this.dom.setTranslation(paragraph, item.text);
+          }
+        }
+      },
+      complete: () => {
+        if (generation === this.generation) {
+          this.status.set('done');
+        }
+      },
+      error: () => undefined,
+    });
+  }
+
+  private batches(paragraphs: ParagraphExtraction[]): ParagraphExtraction[][] {
+    const batches: ParagraphExtraction[][] = [];
+    for (let start = 0; start < paragraphs.length; start += ChapterTranslationService.MAX_PARAGRAPHS_PER_REQUEST) {
+      batches.push(paragraphs.slice(start, start + ChapterTranslationService.MAX_PARAGRAPHS_PER_REQUEST));
+    }
+    return batches;
+  }
+
+  private cancel(): void {
+    this.subscription?.unsubscribe();
+    this.subscription = null;
+  }
+}

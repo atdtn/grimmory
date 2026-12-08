@@ -3898,7 +3898,8 @@
       "darkMode": "Mode fosc",
       "fontSize": "Mida de la lletra",
       "lineSpacing": "Interlineat",
-      "moreSettings": "Més opcions de configuració"
+      "moreSettings": "Més opcions de configuració",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Cerca",

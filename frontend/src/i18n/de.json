@@ -3898,7 +3898,8 @@
       "darkMode": "Dunkelmodus",
       "fontSize": "Schriftgröße",
       "lineSpacing": "Zeilenabstand",
-      "moreSettings": "Weitere Einstellungen"
+      "moreSettings": "Weitere Einstellungen",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Suche",

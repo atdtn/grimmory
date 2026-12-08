@@ -3898,7 +3898,8 @@
       "darkMode": "Темний режим",
       "fontSize": "Розмір шрифту",
       "lineSpacing": "Міжрядковий інтервал",
-      "moreSettings": "Більше налаштувань"
+      "moreSettings": "Більше налаштувань",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Пошук",

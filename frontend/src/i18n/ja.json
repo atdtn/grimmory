@@ -3898,7 +3898,8 @@
       "darkMode": "ダークモード",
       "fontSize": "フォントサイズ",
       "lineSpacing": "行間",
-      "moreSettings": "詳細設定"
+      "moreSettings": "詳細設定",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "検索",

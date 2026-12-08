@@ -5,6 +5,7 @@ import {ReaderStateService} from '../../state/reader-state.service';
 import {ReaderIconComponent} from '../../shared/icon.component';
 import {BookService} from '../../../../book/service/book.service';
 import {EbookViewerSetting} from '../../../../book/model/book.model';
+import {ReaderPreferencesService} from '../../../../settings/reader-preferences/reader-preferences.service';
 
 @Component({
   selector: 'app-reader-quick-settings',
@@ -15,6 +16,7 @@ import {EbookViewerSetting} from '../../../../book/model/book.model';
 })
 export class ReaderQuickSettingsComponent {
   private readonly bookService = inject(BookService);
+  private readonly readerPreferencesService = inject(ReaderPreferencesService);
   @Input() stateService!: ReaderStateService;
   @Input() bookId!: number;
   readonly closed = output<void>();
@@ -44,6 +46,16 @@ export class ReaderQuickSettingsComponent {
       flow: this.state.flow,
     };
     this.bookService.updateViewerSetting({ebookSettings: setting}, this.bookId).subscribe();
+  }
+
+  toggleTranslation(): void {
+    const enabled = !this.state.translationEnabled;
+    this.stateService.setTranslationEnabled(enabled);
+    this.readerPreferencesService.updatePreference(
+      ['ebookReaderSetting', 'translationEnabled'],
+      enabled,
+      {silent: true}
+    );
   }
 
   toggleDarkMode(): void {

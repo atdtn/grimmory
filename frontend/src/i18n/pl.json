@@ -3898,7 +3898,8 @@
       "darkMode": "Tryb ciemny",
       "fontSize": "Rozmiar czcionki",
       "lineSpacing": "Interlinia",
-      "moreSettings": "Więcej ustawień"
+      "moreSettings": "Więcej ustawień",
+      "translation": ""
     },
     "panel": {
       "searchTitle": "Szukaj",
