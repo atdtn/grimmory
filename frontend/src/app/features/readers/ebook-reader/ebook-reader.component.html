@@ -54,6 +54,7 @@
     <app-reader-quick-settings
       [stateService]="stateService"
       [bookId]="bookId"
+      [translationAvailable]="translationConfigured()"
       (closed)="showQuickSettings.set(false)"
       (openFullSettings)="showControls.set(true)" />
   }

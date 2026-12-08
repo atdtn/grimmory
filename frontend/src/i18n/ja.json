@@ -3899,7 +3899,8 @@
       "fontSize": "フォントサイズ",
       "lineSpacing": "行間",
       "moreSettings": "詳細設定",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "検索",

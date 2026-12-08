@@ -3899,7 +3899,8 @@
       "fontSize": "Velikost pisave",
       "lineSpacing": "Razmik med vrsticami",
       "moreSettings": "Več nastavitev",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "Iskanje",

@@ -3912,7 +3912,8 @@
       "fontSize": "Размер шрифта",
       "lineSpacing": "Межстрочный интервал",
       "moreSettings": "Дополнительные настройки",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "Поиск",

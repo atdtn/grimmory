@@ -26,14 +26,16 @@ export class ChapterTranslationService {
   private bookFileId = 0;
   private generation = 0;
   private subscription: Subscription | null = null;
+  private available: () => boolean = () => true;
 
-  initialize(bookId: number, bookFileId: number): void {
+  initialize(bookId: number, bookFileId: number, available: () => boolean = () => true): void {
     this.bookId = bookId;
     this.bookFileId = bookFileId;
+    this.available = available;
   }
 
   onSectionLoad(doc: Document | null | undefined): void {
-    if (!doc || !this.stateService.state().translationEnabled) {
+    if (!doc || !this.stateService.state().translationEnabled || !this.available()) {
       return;
     }
     this.translateDocument(doc);
@@ -43,7 +45,7 @@ export class ChapterTranslationService {
     if (!doc) {
       return;
     }
-    if (!enabled) {
+    if (!enabled || !this.available()) {
       this.cancel();
       this.dom.setVisible(doc, false);
       this.status.set('idle');

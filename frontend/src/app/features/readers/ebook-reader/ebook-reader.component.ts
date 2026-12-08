@@ -195,11 +195,12 @@ export class EbookReaderComponent implements OnInit {
 
     effect(() => {
       const enabled = this.translationEnabled();
-      if (!enabled) {
+      const configured = this.translationConfigured();
+      if (!enabled || !configured) {
         this.wordAlignment.clear();
       }
       const doc = this.viewManager.getCurrentContents()[0]?.doc ?? null;
-      this.chapterTranslation.setEnabled(doc, enabled);
+      this.chapterTranslation.setEnabled(doc, enabled && configured);
     });
   }
 
@@ -275,7 +276,11 @@ export class EbookReaderComponent implements OnInit {
       }),
       switchMap(([, , {book, bookType, bookFileId}]) => {
         this.bookFileId = bookFileId!;
-        this.chapterTranslation.initialize(this.bookId, this.bookFileId);
+        this.chapterTranslation.initialize(
+          this.bookId,
+          this.bookFileId,
+          () => this.translationConfigured()
+        );
         this.progressService.initialize(this.bookId, bookType, bookFileId);
         this.selectionService.initialize(this.bookId);
         this.loadTranslationSettings();

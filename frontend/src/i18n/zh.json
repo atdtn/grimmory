@@ -3899,7 +3899,8 @@
       "fontSize": "字体大小",
       "lineSpacing": "行间距",
       "moreSettings": "更多设置",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "搜索",

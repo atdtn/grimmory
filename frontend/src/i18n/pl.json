@@ -3899,7 +3899,8 @@
       "fontSize": "Rozmiar czcionki",
       "lineSpacing": "Interlinia",
       "moreSettings": "Więcej ustawień",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "Szukaj",

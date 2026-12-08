@@ -31,7 +31,10 @@
       <div class="control">
         <span>{{ t('translation') }}</span>
         <div class="control-right">
-          <button type="button" class="switch" [class.active]="state.translationEnabled" (click)="toggleTranslation()">
+          <button type="button" class="switch" [class.active]="state.translationEnabled"
+                  [disabled]="!translationAvailable()"
+                  [title]="translationAvailable() ? '' : t('translationUnavailable')"
+                  (click)="toggleTranslation()">
             <span class="slider"></span>
           </button>
         </div>

@@ -16,11 +16,13 @@ describe('ChapterTranslationService', () => {
   let httpTestingController: HttpTestingController;
   let doc: Document;
   let translationEnabled = true;
+  let translationAvailable = true;
   const messageService = {add: vi.fn()};
   const transloco = {translate: vi.fn((key: string) => key)};
 
   beforeEach(() => {
     translationEnabled = true;
+    translationAvailable = true;
     messageService.add.mockClear();
     transloco.translate.mockClear();
     TestBed.configureTestingModule({
@@ -41,7 +43,7 @@ describe('ChapterTranslationService', () => {
 
     service = TestBed.inject(ChapterTranslationService);
     httpTestingController = TestBed.inject(HttpTestingController);
-    service.initialize(7, 11);
+    service.initialize(7, 11, () => translationAvailable);
 
     doc = document.implementation.createHTMLDocument('book');
     doc.body.innerHTML = '<p>Hello world</p><p>Second paragraph</p>';
@@ -78,6 +80,24 @@ describe('ChapterTranslationService', () => {
 
     service.onSectionLoad(doc);
 
+    httpTestingController.expectNone(req => req.method === 'POST');
+  });
+
+  it('does not translate a section when translation is not configured', () => {
+    translationAvailable = false;
+
+    service.onSectionLoad(doc);
+
+    httpTestingController.expectNone(req => req.method === 'POST');
+  });
+
+  it('keeps translations hidden while translation is unavailable', () => {
+    translationAvailable = false;
+
+    service.setEnabled(doc, true);
+
+    expect(service.status()).toBe('idle');
+    expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).toBeNull();
     httpTestingController.expectNone(req => req.method === 'POST');
   });
 

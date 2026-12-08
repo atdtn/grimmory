@@ -3899,7 +3899,8 @@
       "fontSize": "Розмір шрифту",
       "lineSpacing": "Міжрядковий інтервал",
       "moreSettings": "Більше налаштувань",
-      "translation": ""
+      "translation": "",
+      "translationUnavailable": ""
     },
     "panel": {
       "searchTitle": "Пошук",

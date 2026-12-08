@@ -3808,7 +3808,8 @@
       "fontSize": "Font Size",
       "lineSpacing": "Line Spacing",
       "moreSettings": "More Settings",
-      "translation": "Translation"
+      "translation": "Translation",
+      "translationUnavailable": "Translation is unavailable. Add a DeepL key in reader settings, or open a book in another language."
     },
     "panel": {
       "searchTitle": "Search",

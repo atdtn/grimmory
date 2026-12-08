@@ -1,4 +1,4 @@
-import {Component, inject, Input, output} from '@angular/core';
+import {Component, inject, input, Input, output} from '@angular/core';
 import {DecimalPipe} from '@angular/common';
 import {TranslocoDirective} from '@jsverse/transloco';
 import {ReaderStateService} from '../../state/reader-state.service';
@@ -19,6 +19,7 @@ export class ReaderQuickSettingsComponent {
   private readonly readerPreferencesService = inject(ReaderPreferencesService);
   @Input() stateService!: ReaderStateService;
   @Input() bookId!: number;
+  readonly translationAvailable = input(true);
   readonly closed = output<void>();
   readonly openFullSettings = output<void>();
 
@@ -49,6 +50,9 @@ export class ReaderQuickSettingsComponent {
   }
 
   toggleTranslation(): void {
+    if (!this.translationAvailable()) {
+      return;
+    }
     const enabled = !this.state.translationEnabled;
     this.stateService.setTranslationEnabled(enabled);
     this.readerPreferencesService.updatePreference(
