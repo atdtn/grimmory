@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -235,18 +236,19 @@ class TranslationServiceTest {
                 .map(org.booklore.model.dto.TranslationAlignment.SourceWord::getId).distinct().count());
         assertTrue(sentBatches.stream().mapToInt(List::size).sum() >= 2,
                 "a text over the budget must be split");
-        sentBatches.forEach(batch -> batch.forEach(text -> assertTrue(text.length() <= 100_000,
+        sentBatches.forEach(batch -> batch.forEach(text -> assertTrue(
+                text.getBytes(StandardCharsets.UTF_8).length + 10 <= 120_000,
                 "no single DeepL text may exceed the request budget")));
     }
 
     @Test
-    @DisplayName("Should stop a batch before the character budget is exceeded")
-    void translate_shouldBatchByCharacterBudget() {
+    @DisplayName("Should stop a batch before the request byte budget is exceeded")
+    void translate_shouldBatchByRequestBudget() {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
 
         List<String> texts = IntStream.range(0, 20)
-                .mapToObj(i -> "text" + i + " " + "a".repeat(5000))
+                .mapToObj(i -> "text" + i + " " + "a".repeat(8000))
                 .toList();
 
         List<List<String>> sentBatches = new java.util.ArrayList<>();
@@ -262,8 +264,8 @@ class TranslationServiceTest {
         assertEquals(2, sentBatches.size());
         assertEquals(20, sentBatches.stream().mapToInt(List::size).sum());
         sentBatches.forEach(batch -> assertTrue(
-                batch.stream().mapToInt(String::length).sum() <= 100_000,
-                "batch must respect the character budget"));
+                batch.stream().mapToInt(text -> text.getBytes(StandardCharsets.UTF_8).length + 10).sum() <= 120_000,
+                "batch must respect the request budget"));
     }
 
     @Test
@@ -296,6 +298,35 @@ class TranslationServiceTest {
         verify(cacheService).findCached(eq(10L), anyCollection(), eq("AUTO"), eq("RU"), eq(false));
         verify(cacheService).save(eq(10L), anyString(), eq("AUTO"), eq("RU"), eq(false),
                 eq("Hello"), eq("Hello"), eq(null));
+    }
+
+    @Test
+    @DisplayName("Should keep DeepL batches under the UTF-8 request budget")
+    void translate_shouldBatchByUtf8Bytes() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        List<String> texts = IntStream.range(0, 50)
+                .mapToObj(i -> "汉".repeat(2000) + i)
+                .toList();
+
+        List<List<String>> sentBatches = new java.util.ArrayList<>();
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false))).thenAnswer(invocation -> {
+            List<String> chunk = invocation.getArgument(1);
+            sentBatches.add(List.copyOf(chunk));
+            return echoResponse(chunk);
+        });
+
+        TranslationResponse result = service.translate(1L, 10L, request(texts));
+
+        assertEquals(50, result.getItems().size());
+        assertTrue(sentBatches.size() > 1, "multibyte texts must be split across requests");
+        sentBatches.forEach(batch -> {
+            long bytes = batch.stream()
+                    .mapToLong(text -> text.getBytes(StandardCharsets.UTF_8).length + 10L)
+                    .sum();
+            assertTrue(bytes < 128 * 1024, "batch must stay under the DeepL request limit");
+        });
     }
 
     private DeepLResponse echoResponse(List<String> chunk) {

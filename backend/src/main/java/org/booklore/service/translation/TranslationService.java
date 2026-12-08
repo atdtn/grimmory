@@ -15,6 +15,7 @@ import org.booklore.repository.BookFileRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -27,7 +28,7 @@ import java.util.Map;
 public class TranslationService {
 
     static final int MAX_TEXTS_PER_REQUEST = 50;
-    static final int MAX_REQUEST_CHARS = 100_000;
+    static final int MAX_REQUEST_BYTES = 120_000;
     static final int MAX_TEXT_CHARS = 12_000;
     static final String AUTO_SOURCE_LANG = "AUTO";
         private static final String DEFAULT_TARGET_LANG = "RU";
@@ -103,7 +104,7 @@ public class TranslationService {
 
         List<PreparedText> prepared = new ArrayList<>();
         for (Map.Entry<String, String> miss : misses) {
-            List<TextPart> parts = splitText(miss.getValue());
+            List<TextPart> parts = splitText(miss.getValue(), aligned);
             for (int partIndex = 0; partIndex < parts.size(); partIndex++) {
                 TextPart part = parts.get(partIndex);
                 DeepLWordTagger.Tagged tagging = aligned ? DeepLWordTagger.tag(part.text()) : null;
@@ -158,17 +159,17 @@ public class TranslationService {
     private List<List<PreparedText>> batches(List<PreparedText> texts) {
         List<List<PreparedText>> batches = new ArrayList<>();
         List<PreparedText> current = new ArrayList<>();
-        int chars = 0;
+        int bytes = 0;
         for (PreparedText text : texts) {
             int length = requestLength(text);
             if (!current.isEmpty()
-                    && (current.size() == MAX_TEXTS_PER_REQUEST || chars + length > MAX_REQUEST_CHARS)) {
+                    && (current.size() == MAX_TEXTS_PER_REQUEST || bytes + length > MAX_REQUEST_BYTES)) {
                 batches.add(current);
                 current = new ArrayList<>();
-                chars = 0;
+                bytes = 0;
             }
             current.add(text);
-            chars += length;
+            bytes += length;
         }
         if (!current.isEmpty()) {
             batches.add(current);
@@ -177,17 +178,32 @@ public class TranslationService {
     }
 
     private int requestLength(PreparedText text) {
-        return text.tagging() != null ? text.tagging().xml().length() : text.text().length();
+        String payload = text.tagging() != null ? text.tagging().xml() : text.text();
+        int bytes = payload.getBytes(StandardCharsets.UTF_8).length;
+        int escaping = 0;
+        for (int index = 0; index < payload.length(); index++) {
+            char character = payload.charAt(index);
+            if (character == '"' || character == '\\' || character < 0x20) {
+                escaping++;
+            }
+        }
+        return bytes + escaping + 10;
     }
 
-    static List<TextPart> splitText(String text) {
+    static List<TextPart> splitText(String text, boolean aligned) {
         if (text.length() <= MAX_TEXT_CHARS) {
             return List.of(new TextPart(0, text));
         }
         List<TextPart> parts = new ArrayList<>();
+        splitRecursive(text, 0, MAX_TEXT_CHARS, aligned, parts);
+        return parts;
+    }
+
+    private static void splitRecursive(
+            String text, int baseOffset, int maxChars, boolean aligned, List<TextPart> parts) {
         int cursor = 0;
         while (cursor < text.length()) {
-            int limit = Math.min(cursor + MAX_TEXT_CHARS, text.length());
+            int limit = Math.min(cursor + maxChars, text.length());
             int end = limit >= text.length() ? text.length() : splitPoint(text, cursor, limit);
             int contentStart = cursor;
             while (contentStart < end && Character.isWhitespace(text.charAt(contentStart))) {
@@ -198,11 +214,29 @@ public class TranslationService {
                 contentEnd--;
             }
             if (contentEnd > contentStart) {
-                parts.add(new TextPart(contentStart, text.substring(contentStart, contentEnd)));
+                String part = text.substring(contentStart, contentEnd);
+                if (aligned && part.length() > 1
+                        && requestBytes(DeepLWordTagger.tag(part)) > MAX_REQUEST_BYTES) {
+                    splitRecursive(part, baseOffset + contentStart, Math.max(1, part.length() / 2), true, parts);
+                } else {
+                    parts.add(new TextPart(baseOffset + contentStart, part));
+                }
             }
             cursor = end;
         }
-        return parts;
+    }
+
+    private static int requestBytes(DeepLWordTagger.Tagged tagged) {
+        String payload = tagged.xml();
+        int bytes = payload.getBytes(StandardCharsets.UTF_8).length;
+        int escaping = 0;
+        for (int index = 0; index < payload.length(); index++) {
+            char character = payload.charAt(index);
+            if (character == '"' || character == '\\' || character < 0x20) {
+                escaping++;
+            }
+        }
+        return bytes + escaping + 10;
     }
 
     private static int splitPoint(String text, int start, int limit) {
