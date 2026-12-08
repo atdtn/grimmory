@@ -34,6 +34,22 @@
       <div class="preferences-section">
         <div class="section-header">
           <h3 class="section-title">
+            <i class="pi pi-language"></i>
+            {{ t('translation.sectionTitle') }}
+          </h3>
+          <p class="section-description">
+            {{ t('translation.sectionDesc') }}
+          </p>
+        </div>
+
+        <div class="settings-card">
+          <app-translation-preferences />
+        </div>
+      </div>
+
+      <div class="preferences-section">
+        <div class="section-header">
+          <h3 class="section-title">
             <i class="pi pi-file-pdf"></i>
             {{ t('pdf.sectionTitle') }}
           </h3>

@@ -294,6 +294,18 @@
       "selectionPopupsEnabled": "Text Selection Popup",
       "selectionPopupsEnabledDesc": "Show Grimmory's highlight and note popup when text is selected. Turn this off to let your device handle selection instead, so the system lookup and translate actions stay available."
     },
+    "translation": {
+      "sectionTitle": "Translation",
+      "sectionDesc": "Translate words and paragraphs while reading. Powered by DeepL.",
+      "deeplApiKey": "DeepL API Key",
+      "deeplApiKeyPlaceholder": "DeepL API key",
+      "deeplApiKeyDesc": "Enter your DeepL API key from <a href=\"https://www.deepl.com/your-account/keys\" target=\"_blank\" rel=\"noopener\">your DeepL account</a>. The free tier covers 500,000 characters per month. The key is stored on the server and never exposed to the browser.",
+      "saved": "Translation settings saved",
+      "savedDetail": "Your DeepL API key was updated.",
+      "saveFailed": "Could not save settings",
+      "saveFailedDetail": "Check the key and try again.",
+      "loadError": "Could not load translation settings."
+    },
     "pdf": {
       "sectionTitle": "PDF Reader: Default Settings",
       "sectionDesc": "Set default preferences for PDF documents. When \"Default Override\" mode is active, these settings will override individual document preferences. Configure zoom levels, display modes, scroll behavior, and navigation.",

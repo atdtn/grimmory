@@ -423,6 +423,18 @@
         "fileTooLarge": "Plik za duży",
         "fileTooLargeDetail": "Rozmiar pliku nie może przekraczać {{size}}"
       }
+    },
+    "translation": {
+      "sectionTitle": "",
+      "sectionDesc": "",
+      "deeplApiKey": "",
+      "deeplApiKeyPlaceholder": "",
+      "deeplApiKeyDesc": "",
+      "saved": "",
+      "savedDetail": "",
+      "saveFailed": "",
+      "saveFailedDetail": "",
+      "loadError": ""
     }
   },
   "settingsView": {

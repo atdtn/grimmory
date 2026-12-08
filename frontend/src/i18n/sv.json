@@ -423,6 +423,18 @@
         "fileTooLarge": "Filen är för stor",
         "fileTooLargeDetail": "Filstorleken får inte överstiga {{size}}"
       }
+    },
+    "translation": {
+      "sectionTitle": "",
+      "sectionDesc": "",
+      "deeplApiKey": "",
+      "deeplApiKeyPlaceholder": "",
+      "deeplApiKeyDesc": "",
+      "saved": "",
+      "savedDetail": "",
+      "saveFailed": "",
+      "saveFailedDetail": "",
+      "loadError": ""
     }
   },
   "settingsView": {

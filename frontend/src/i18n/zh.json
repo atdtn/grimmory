@@ -423,6 +423,18 @@
         "fileTooLarge": "文件过大",
         "fileTooLargeDetail": "文件大小不得超过 {{size}}"
       }
+    },
+    "translation": {
+      "sectionTitle": "",
+      "sectionDesc": "",
+      "deeplApiKey": "",
+      "deeplApiKeyPlaceholder": "",
+      "deeplApiKeyDesc": "",
+      "saved": "",
+      "savedDetail": "",
+      "saveFailed": "",
+      "saveFailedDetail": "",
+      "loadError": ""
     }
   },
   "settingsView": {

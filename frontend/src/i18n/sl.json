@@ -423,6 +423,18 @@
         "fileTooLarge": "Datoteka je prevelika",
         "fileTooLargeDetail": "Velikost datoteke ne sme presegati {{size}}"
       }
+    },
+    "translation": {
+      "sectionTitle": "",
+      "sectionDesc": "",
+      "deeplApiKey": "",
+      "deeplApiKeyPlaceholder": "",
+      "deeplApiKeyDesc": "",
+      "saved": "",
+      "savedDetail": "",
+      "saveFailed": "",
+      "saveFailedDetail": "",
+      "loadError": ""
     }
   },
   "settingsView": {

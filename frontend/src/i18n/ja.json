@@ -423,6 +423,18 @@
         "fileTooLarge": "ファイルが大きすぎます",
         "fileTooLargeDetail": "ファイルサイズは{{size}}以内である必要があります"
       }
+    },
+    "translation": {
+      "sectionTitle": "",
+      "sectionDesc": "",
+      "deeplApiKey": "",
+      "deeplApiKeyPlaceholder": "",
+      "deeplApiKeyDesc": "",
+      "saved": "",
+      "savedDetail": "",
+      "saveFailed": "",
+      "saveFailedDetail": "",
+      "loadError": ""
     }
   },
   "settingsView": {
