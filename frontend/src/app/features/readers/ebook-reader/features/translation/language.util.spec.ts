@@ -8,7 +8,7 @@ describe('language.util', () => {
   });
 
   it('treats mostly-Latin mixed text as foreign', () => {
-    expect(isLikelyTargetLanguage('Grimmory — это библиотека для чтения')).toBe(false);
+    expect(isLikelyTargetLanguage('Grimmory is a library для чтения')).toBe(false);
   });
 
   it('recognizes Russian book metadata', () => {

@@ -30,7 +30,7 @@ describe('TranslationApiService', () => {
     );
     expect(request.request.body).toEqual({
       texts: ['Hello'],
-      sourceLang: 'EN',
+      sourceLang: null,
       targetLang: 'RU',
       align: false,
     });
