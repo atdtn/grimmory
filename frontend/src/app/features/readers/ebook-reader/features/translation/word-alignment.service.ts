@@ -26,14 +26,21 @@ interface Point {
 type SourceWord = TranslationAlignment['sourceWords'][number];
 
 interface WordHit {
-  word: SourceWord;
+  paragraph: HTMLElement;
+  translated: TranslatedParagraph;
   extraction: ParagraphExtraction;
+  word: SourceWord;
 }
 
 interface ActiveHighlight {
   cfi: string | null;
   spans: HTMLElement[];
   view: WordHighlightView;
+}
+
+interface ActiveKey {
+  element: HTMLElement;
+  ids: number[];
 }
 
 interface LegacyCaretDocument {
@@ -52,6 +59,7 @@ export class ReaderWordAlignmentService {
   private readonly dom = inject(TranslationDomService);
   private readonly annotations = inject(ReaderAnnotationService);
   private active: ActiveHighlight | null = null;
+  private activeKey: ActiveKey | null = null;
 
   handleTap(doc: Document, x: number, y: number, index: number, view: WordHighlightView | null): boolean {
     this.clear();
@@ -60,13 +68,52 @@ export class ReaderWordAlignmentService {
       return false;
     }
 
-    const point = this.pointFromCaret(doc, x, y);
-    if (!point) {
+    const hit = this.resolvePoint(doc, x, y);
+    if (!hit) {
       return false;
     }
 
-    const element = point.node instanceof Element ? point.node : point.node.parentElement;
-    const paragraph = element?.closest<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR);
+    const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
+    this.applyHighlight(hit.translated, range, [hit.word], index, view);
+    return true;
+  }
+
+  handleHover(doc: Document, x: number, y: number, index: number, view: WordHighlightView | null): void {
+    if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
+      this.clear();
+      return;
+    }
+
+    const hit = this.resolvePoint(doc, x, y);
+    if (!hit) {
+      this.clear();
+      return;
+    }
+
+    const key = this.activeKey;
+    if (key
+      && key.element === hit.translated.element
+      && key.ids.length === 1
+      && key.ids[0] === hit.word.id) {
+      return;
+    }
+
+    this.clear();
+    const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
+    this.applyHighlight(hit.translated, range, [hit.word], index, view);
+  }
+
+  handleSelection(doc: Document, range: Range, index: number, view: WordHighlightView | null): boolean {
+    this.clear();
+
+    if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
+      return false;
+    }
+
+    const startElement = range.startContainer instanceof Element
+      ? range.startContainer
+      : range.startContainer.parentElement;
+    const paragraph = startElement?.closest<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR);
     if (!paragraph) {
       return false;
     }
@@ -76,33 +123,29 @@ export class ReaderWordAlignmentService {
       return false;
     }
 
-    const hit = this.wordAtPoint(point, paragraph, translated);
-    if (!hit) {
+    const extraction = extractParagraph(paragraph);
+    if (!extraction) {
       return false;
     }
 
-    const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
-    const cfi = range ? view.getCFI(index, range) : null;
-    const spans = Array.from(translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]'))
-      .filter(span => span.dataset['sourceWordId'] === String(hit.word.id));
-    spans.forEach(span => span.classList.add(TRANSLATION_WORD_ACTIVE_CLASS));
-
-    const savedAnnotation = cfi ? this.annotations.getAnnotationStyle(cfi) : undefined;
-    if (cfi && !savedAnnotation) {
-      this.annotations.setTransientStyle(cfi, {color: TRANSLATION_WORD_HIGHLIGHT_COLOR, style: 'highlight'});
-      view.addAnnotation({value: cfi});
+    const words = this.selectedWords(range, translated, extraction);
+    if (words.length === 0) {
+      return false;
     }
 
-    this.active = {cfi: savedAnnotation ? null : cfi, spans, view};
+    const start = Math.min(...words.map(word => word.start));
+    const end = Math.max(...words.map(word => word.end));
+    this.applyHighlight(translated, rangeForOffsets(extraction, start, end), words, index, view);
     return true;
   }
 
   clear(): void {
     const active = this.active;
+    this.active = null;
+    this.activeKey = null;
     if (!active) {
       return;
     }
-    this.active = null;
 
     active.spans.forEach(span => span.classList.remove(TRANSLATION_WORD_ACTIVE_CLASS));
     if (active.cfi) {
@@ -113,6 +156,132 @@ export class ReaderWordAlignmentService {
         // The overlayer is best-effort; a failed removal must not break navigation.
       }
     }
+  }
+
+  private selectedWords(
+    range: Range,
+    translated: TranslatedParagraph,
+    extraction: ParagraphExtraction
+  ): SourceWord[] {
+    const alignment = translated.alignment;
+    if (!alignment) {
+      return [];
+    }
+
+    if (translated.block.contains(range.startContainer)) {
+      const ids = new Set<number>();
+      translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]').forEach(span => {
+        if (range.intersectsNode(span)) {
+          ids.add(Number(span.dataset['sourceWordId']));
+        }
+      });
+      return alignment.sourceWords.filter(word => ids.has(word.id));
+    }
+
+    const offsets = this.selectionOffsets(extraction, range);
+    if (!offsets) {
+      return [];
+    }
+    return alignment.sourceWords.filter(word => word.start < offsets.end && word.end > offsets.start);
+  }
+
+  private selectionOffsets(extraction: ParagraphExtraction, range: Range): { start: number; end: number } | null {
+    const start = this.boundaryOffset(extraction, range.startContainer, range.startOffset, false);
+    const end = this.boundaryOffset(extraction, range.endContainer, range.endOffset, true);
+    if (start == null || end == null || end <= start) {
+      return null;
+    }
+    return {start, end};
+  }
+
+  private boundaryOffset(extraction: ParagraphExtraction, container: Node, offset: number, isEnd: boolean): number | null {
+    if (container.nodeType === Node.TEXT_NODE) {
+      const chunk = extraction.chunks.find(candidate => candidate.node === container);
+      return chunk ? chunk.start + offset - chunk.nodeStart - extraction.leadingTrim : null;
+    }
+    if (!(container instanceof Element)) {
+      return null;
+    }
+
+    const childIndex = isEnd ? offset - 1 : offset;
+    const child = childIndex >= 0 && childIndex < container.childNodes.length
+      ? container.childNodes[childIndex]
+      : null;
+    const textNode = child ? this.textNodeAt(child, isEnd) : null;
+    if (textNode) {
+      const chunk = extraction.chunks.find(candidate => candidate.node === textNode);
+      if (chunk) {
+        return (isEnd ? chunk.end : chunk.start) - extraction.leadingTrim;
+      }
+    }
+    return isEnd ? extraction.text.length : 0;
+  }
+
+  private textNodeAt(node: Node, isEnd: boolean): Text | null {
+    if (node instanceof Text) {
+      return node;
+    }
+    const doc = node.ownerDocument;
+    if (!doc) {
+      return null;
+    }
+    const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let found: Text | null = null;
+    let current: Node | null;
+    while ((current = walker.nextNode())) {
+      if (!(current instanceof Text)) {
+        continue;
+      }
+      found = current;
+      if (!isEnd) {
+        break;
+      }
+    }
+    return found;
+  }
+
+  private applyHighlight(
+    translated: TranslatedParagraph,
+    range: Range | null,
+    words: SourceWord[],
+    index: number,
+    view: WordHighlightView
+  ): void {
+    const cfi = range ? view.getCFI(index, range) : null;
+    const ids = new Set(words.map(word => word.id));
+    const spans = Array.from(translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]'))
+      .filter(span => ids.has(Number(span.dataset['sourceWordId'])));
+    spans.forEach(span => span.classList.add(TRANSLATION_WORD_ACTIVE_CLASS));
+
+    const savedAnnotation = cfi ? this.annotations.getAnnotationStyle(cfi) : undefined;
+    if (cfi && !savedAnnotation) {
+      this.annotations.setTransientStyle(cfi, {color: TRANSLATION_WORD_HIGHLIGHT_COLOR, style: 'highlight'});
+      view.addAnnotation({value: cfi});
+    }
+
+    this.active = {cfi: savedAnnotation ? null : cfi, spans, view};
+    this.activeKey = {element: translated.element, ids: [...ids]};
+  }
+
+  private resolvePoint(doc: Document, x: number, y: number): WordHit | null {
+    const point = this.pointFromCaret(doc, x, y);
+    if (!point) {
+      return null;
+    }
+
+    const element = point.node instanceof Element ? point.node : point.node.parentElement;
+    const paragraph = element?.closest<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR);
+    if (!paragraph) {
+      return null;
+    }
+
+    const translated = this.dom.getParagraph(paragraph);
+    if (!translated?.alignment) {
+      return null;
+    }
+
+    const hit = this.wordAtPoint(point, paragraph, translated);
+    return hit ? {paragraph, translated, extraction: hit.extraction, word: hit.word} : null;
   }
 
   private pointFromCaret(doc: Document, x: number, y: number): Point | null {
@@ -131,7 +300,7 @@ export class ReaderWordAlignmentService {
     return null;
   }
 
-  private wordAtPoint(point: Point, paragraph: HTMLElement, translated: TranslatedParagraph): WordHit | null {
+  private wordAtPoint(point: Point, paragraph: HTMLElement, translated: TranslatedParagraph): { word: SourceWord; extraction: ParagraphExtraction } | null {
     const alignment = translated.alignment;
     if (!alignment) {
       return null;

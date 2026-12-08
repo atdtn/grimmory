@@ -167,6 +167,71 @@ describe('ReaderWordAlignmentService', () => {
     expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
   });
 
+  it('highlights every source word covered by a selection and their segments', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    const range = doc.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 11);
+
+    expect(service.handleSelection(doc, range, 0, view)).toBe(true);
+
+    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(highlighted.toString()).toBe('Hello brave');
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="0"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="2"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
+  it('maps a selection inside the translated text back to source words', () => {
+    const paragraph = translatedParagraph();
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="2"]')!;
+    const range = doc.createRange();
+    range.setStart(span.firstChild!, 0);
+    range.setEnd(span.firstChild!, 3);
+
+    expect(service.handleSelection(doc, range, 0, view)).toBe(true);
+
+    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(highlighted.toString()).toBe('world');
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('clears the pair when a selection misses translated paragraphs', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    service.handleTap(doc, 10, 20, 0, view);
+
+    doc.body.insertAdjacentHTML('beforeend', '<p>Plain paragraph</p>');
+    const plainText = doc.querySelectorAll('p')[1].firstChild as Text;
+    const range = doc.createRange();
+    range.setStart(plainText, 0);
+    range.setEnd(plainText, 4);
+
+    expect(service.handleSelection(doc, range, 0, view)).toBe(false);
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+  });
+
+  it('reuses the same hover pair and replaces it when the pointer moves', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    installCaretRangeAt(textNode, 7);
+
+    service.handleHover(doc, 10, 20, 0, view);
+    service.handleHover(doc, 10, 20, 0, view);
+
+    expect(view.addAnnotation).toHaveBeenCalledTimes(1);
+
+    installCaretRangeAt(textNode, 2);
+    service.handleHover(doc, 10, 20, 0, view);
+
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    expect(view.addAnnotation).toHaveBeenCalledTimes(2);
+  });
+
   it('returns false when the caret is unavailable or no view is supplied', () => {
     translatedParagraph();
 

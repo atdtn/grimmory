@@ -83,6 +83,9 @@ interface ViewCallbacks {
   isTapToTurnEnabled?: () => boolean;
   isSelectionEnabled?: () => boolean;
   onWordTap?: (doc: Document, x: number, y: number, index: number) => boolean;
+  onWordHover?: (doc: Document, x: number, y: number, index: number) => void;
+  onWordSelection?: (doc: Document, range: Range, index: number) => boolean;
+  clearWordHighlight?: () => void;
 }
 
 @Service()
@@ -93,6 +96,7 @@ export class ReaderEventService {
   private readonly LEFT_ZONE_PERCENT = 0.3;
   private readonly RIGHT_ZONE_PERCENT = 0.7;
   private readonly SWIPE_THRESHOLD_PX = 50;
+  private readonly HOVER_THROTTLE_MS = 50;
 
   private view: EventServiceView | null = null;
   private viewCallbacks: ViewCallbacks | null = null;
@@ -301,7 +305,9 @@ export class ReaderEventService {
       const viewportX = iframeRect.left + event.clientX;
       const viewportY = iframeRect.top + event.clientY;
 
-      if (this.handleWordTap(doc, event.clientX, event.clientY)) {
+      if (this.viewCallbacks?.isTapToTurnEnabled?.() ?? true) {
+        this.viewCallbacks?.clearWordHighlight?.();
+      } else if (this.handleWordTap(doc, event.clientX, event.clientY)) {
         return;
       }
 
@@ -332,6 +338,22 @@ export class ReaderEventService {
       this.handleSelectionChange(doc);
     });
 
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches) {
+      let lastHover = 0;
+      track(doc, 'mousemove', ((event: MouseEvent) => {
+        const selection = doc.defaultView?.getSelection();
+        if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+          return;
+        }
+        const now = Date.now();
+        if (now - lastHover < this.HOVER_THROTTLE_MS) {
+          return;
+        }
+        lastHover = now;
+        this.handleWordHover(doc, event.clientX, event.clientY);
+      }) as EventListener, {passive: true});
+    }
+
     this.injectMobileSelectionStyles(doc);
   }
 
@@ -343,6 +365,7 @@ export class ReaderEventService {
     this.selectionChangeTimeout = setTimeout(() => {
       const selection = doc.defaultView?.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+        this.viewCallbacks?.clearWordHighlight?.();
         this.eventSubject.next({type: 'text-deselected'});
         return;
       }
@@ -452,7 +475,9 @@ export class ReaderEventService {
         const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
         if (!iframe) return;
 
-        if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
+        if (this.viewCallbacks?.isTapToTurnEnabled?.() ?? true) {
+          this.viewCallbacks?.clearWordHighlight?.();
+        } else if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
           this.isTextSelectionInProgress = false;
           return;
         }
@@ -476,10 +501,6 @@ export class ReaderEventService {
   }
 
   private handleSelectionEnd(doc: Document): void {
-    if (!(this.viewCallbacks?.isSelectionEnabled?.() ?? true)) {
-      return;
-    }
-
     setTimeout(() => {
       const selection = doc.defaultView?.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -489,6 +510,12 @@ export class ReaderEventService {
       const range = selection.getRangeAt(0);
       const text = range.toString().trim();
       if (!text) return;
+
+      this.handleWordSelection(doc, range);
+
+      if (!(this.viewCallbacks?.isSelectionEnabled?.() ?? true)) {
+        return;
+      }
 
       const contents = this.viewCallbacks?.getContents();
       if (!contents || contents.length === 0) return;
@@ -579,9 +606,24 @@ export class ReaderEventService {
     if (!onWordTap) {
       return false;
     }
+    return onWordTap(doc, x, y, this.sectionIndex(doc));
+  }
+
+  private handleWordHover(doc: Document, x: number, y: number): void {
+    this.viewCallbacks?.onWordHover?.(doc, x, y, this.sectionIndex(doc));
+  }
+
+  private handleWordSelection(doc: Document, range: Range): boolean {
+    const onWordSelection = this.viewCallbacks?.onWordSelection;
+    if (!onWordSelection) {
+      return false;
+    }
+    return onWordSelection(doc, range, this.sectionIndex(doc));
+  }
+
+  private sectionIndex(doc: Document): number {
     const contents = this.viewCallbacks?.getContents() ?? [];
-    const index = contents.find(content => content.doc === doc)?.index ?? 0;
-    return onWordTap(doc, x, y, index);
+    return contents.find(content => content.doc === doc)?.index ?? 0;
   }
 
   private handleIframeClickMessage(data: IframeClickMessage): void {

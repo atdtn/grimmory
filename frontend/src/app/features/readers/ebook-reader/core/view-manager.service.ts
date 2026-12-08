@@ -133,6 +133,14 @@ export class ReaderViewManagerService {
       isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled,
       onWordTap: (doc: Document, x: number, y: number, index: number) =>
         this.view ? this.wordAlignmentService.handleTap(doc, x, y, index, this.view) : false,
+      onWordHover: (doc: Document, x: number, y: number, index: number) => {
+        if (this.view) {
+          this.wordAlignmentService.handleHover(doc, x, y, index, this.view);
+        }
+      },
+      onWordSelection: (doc: Document, range: Range, index: number) =>
+        this.view ? this.wordAlignmentService.handleSelection(doc, range, index, this.view) : false,
+      clearWordHighlight: () => this.wordAlignmentService.clear(),
     });
   }
 
