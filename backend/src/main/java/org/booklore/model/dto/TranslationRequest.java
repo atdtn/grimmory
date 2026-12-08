@@ -11,7 +11,7 @@ import java.util.List;
 public class TranslationRequest {
     @NotEmpty
     @Size(max = 200)
-    private List<@NotNull @Size(max = 20_000) String> texts;
+    private List<@NotNull String> texts;
     private String sourceLang;
     private String targetLang = "RU";
     private boolean align = false;
