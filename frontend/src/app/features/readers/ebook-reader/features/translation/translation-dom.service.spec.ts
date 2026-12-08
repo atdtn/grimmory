@@ -69,6 +69,17 @@ describe('TranslationDomService', () => {
     expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).not.toBeNull();
   });
 
+  it('prevents selecting the inserted translation text', () => {
+    doc.body.innerHTML = '<p>Hello</p>';
+    const [extraction] = extractParagraphs(doc);
+    service.setTranslation(extraction, 'Привет');
+
+    const styles = doc.getElementById('grimmory-translation-styles')?.textContent ?? '';
+
+    expect(styles).toContain('user-select: none');
+    expect(styles).toContain('-webkit-user-select: none');
+  });
+
   it('injects the stylesheet only once', () => {
     service.setVisible(doc, true);
     service.setVisible(doc, false);
