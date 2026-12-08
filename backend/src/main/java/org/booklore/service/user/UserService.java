@@ -211,6 +211,11 @@ public class UserService {
             throw ApiError.INVALID_INPUT.createException("Unknown setting key: " + key);
         }
 
+        if (settingKey == UserSettingKey.DEEPL_API_KEY) {
+            throw ApiError.INVALID_INPUT.createException(
+                    "Update the DeepL API key through the translation settings endpoint.");
+        }
+
         UserSettingEntity setting = user.getSettings().stream()
                 .filter(s -> s.getSettingKey().equals(key))
                 .findFirst()

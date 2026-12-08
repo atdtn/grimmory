@@ -4,6 +4,7 @@ import org.booklore.config.security.service.AuthenticationService;
 import org.booklore.exception.APIException;
 import org.booklore.mapper.custom.BookLoreUserTransformer;
 import org.booklore.model.dto.BookLoreUser;
+import org.booklore.model.dto.request.UpdateUserSettingRequest;
 import org.booklore.model.dto.request.UserProfileUpdateRequest;
 import org.booklore.model.entity.BookLoreUserEntity;
 import org.booklore.model.entity.UserPermissionsEntity;
@@ -244,6 +245,21 @@ class UserServiceTest {
         assertThatThrownBy(() -> userService.updateUserProfile(1L, request))
                 .isInstanceOf(APIException.class)
                 .hasMessageContaining("permission to update this User");
+
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUserSetting_rejectsDeepLApiKeyThroughGenericEndpoint() {
+        BookLoreUserEntity user = userEntity(1L);
+        when(userRepository.findByIdWithSettings(1L)).thenReturn(Optional.of(user));
+        UpdateUserSettingRequest request = new UpdateUserSettingRequest();
+        request.setKey("deeplApiKey");
+        request.setValue("secret-key");
+
+        assertThatThrownBy(() -> userService.updateUserSetting(1L, request))
+                .isInstanceOf(APIException.class)
+                .hasMessageContaining("translation settings");
 
         verify(userRepository, never()).save(any());
     }
