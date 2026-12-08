@@ -57,3 +57,4 @@ backend/src/main/resources/application-local.yaml
 /.pnpm-store/
 /.angular/
 .worktrees/
+docs/superpowers/
