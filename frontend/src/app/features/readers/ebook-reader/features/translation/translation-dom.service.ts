@@ -87,8 +87,8 @@ export class TranslationDomService {
         font-style: normal;
         opacity: 0.72;
         white-space: pre-wrap;
-        -webkit-user-select: none;
-        user-select: none;
+        -webkit-user-select: none !important;
+        user-select: none !important;
       }
 
       .${TRANSLATION_HIDDEN_CLASS} .${TRANSLATION_BLOCK_CLASS} {

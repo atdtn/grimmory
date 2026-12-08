@@ -76,8 +76,8 @@ describe('TranslationDomService', () => {
 
     const styles = doc.getElementById('grimmory-translation-styles')?.textContent ?? '';
 
-    expect(styles).toContain('user-select: none');
-    expect(styles).toContain('-webkit-user-select: none');
+    expect(styles).toContain('user-select: none !important');
+    expect(styles).toContain('-webkit-user-select: none !important');
   });
 
   it('injects the stylesheet only once', () => {
