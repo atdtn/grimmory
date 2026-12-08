@@ -1,7 +1,8 @@
 import {provideHttpClient} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {TestBed} from '@angular/core/testing';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {TranslocoService} from '@jsverse/transloco';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {TranslationApiService} from './translation-api.service';
 import {TranslationSelectionService} from './translation-selection.service';
@@ -12,7 +13,13 @@ describe('TranslationSelectionService', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), TranslationApiService, TranslationSelectionService],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        TranslationApiService,
+        TranslationSelectionService,
+        {provide: TranslocoService, useValue: {translate: vi.fn((key: string) => key)}},
+      ],
     });
     service = TestBed.inject(TranslationSelectionService);
     httpTestingController = TestBed.inject(HttpTestingController);
@@ -47,6 +54,15 @@ describe('TranslationSelectionService', () => {
 
     expect(service.state().loading).toBe(false);
     expect(service.state().error).toContain('quota');
+  });
+
+  it('falls back to a localized error message when the backend sends none', () => {
+    service.translate(7, 11, 'Hello');
+
+    const request = httpTestingController.expectOne(req => req.method === 'POST');
+    request.flush({}, {status: 500, statusText: 'Server Error'});
+
+    expect(service.state().error).toBe('readerEbook.translation.chapterErrorDetail');
   });
 
   it('cancels the previous request when a new selection is translated', () => {

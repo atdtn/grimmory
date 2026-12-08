@@ -1,4 +1,5 @@
 import {inject, Service, signal} from '@angular/core';
+import {TranslocoService} from '@jsverse/transloco';
 import {Subject, map, switchMap, catchError, of, tap} from 'rxjs';
 import {TranslationApiService} from './translation-api.service';
 
@@ -29,6 +30,7 @@ const initialState: TranslationPopoverState = {
 @Service()
 export class TranslationSelectionService {
   private readonly api = inject(TranslationApiService);
+  private readonly t = inject(TranslocoService);
   private readonly requests = new Subject<TranslationRequest>();
 
   private readonly _state = signal<TranslationPopoverState>(initialState);
@@ -83,6 +85,6 @@ export class TranslationSelectionService {
     if (body && typeof body === 'object' && typeof body.message === 'string') {
       return body.message;
     }
-    return 'Translation failed.';
+    return this.t.translate('readerEbook.translation.chapterErrorDetail');
   }
 }
