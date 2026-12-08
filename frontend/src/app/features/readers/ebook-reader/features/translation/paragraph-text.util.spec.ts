@@ -31,6 +31,23 @@ describe('paragraph-text.util', () => {
     expect(paragraphs[1].text).toBe('Body');
   });
 
+  it('translates only the innermost block in nested markup', () => {
+    doc.body.innerHTML = '<blockquote><p>A</p></blockquote><ul><li><p>B</p></li></ul>';
+
+    const paragraphs = extractParagraphs(doc);
+
+    expect(paragraphs.map(paragraph => paragraph.text)).toEqual(['A', 'B']);
+    expect(paragraphs.map(paragraph => paragraph.element.tagName)).toEqual(['P', 'P']);
+  });
+
+  it('skips a mixed list item whose text wraps a nested list', () => {
+    doc.body.innerHTML = '<ul><li>Outer<ul><li>Inner</li></ul></li></ul>';
+
+    const paragraphs = extractParagraphs(doc);
+
+    expect(paragraphs.map(paragraph => paragraph.text)).toEqual(['Inner']);
+  });
+
   it('turns line breaks into newlines', () => {
     doc.body.innerHTML = '<p>First<br>Second</p>';
 

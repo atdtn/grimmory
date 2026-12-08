@@ -26,6 +26,9 @@ export function extractParagraphs(doc: Document): ParagraphExtraction[] {
     if (element.closest(`.${TRANSLATION_BLOCK_CLASS}`)) {
       continue;
     }
+    if (element.querySelector(TRANSLATION_PARAGRAPH_SELECTOR)) {
+      continue;
+    }
     const extraction = extractParagraph(element);
     if (extraction && extraction.text.trim()) {
       paragraphs.push(extraction);
