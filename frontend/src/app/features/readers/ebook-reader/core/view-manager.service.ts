@@ -6,10 +6,14 @@ import {ReaderEventService, ViewEvent, TextSelection} from './event.service';
 import {ReaderWordAlignmentService} from '../features/translation/word-alignment.service';
 import {PageInfo, ThemeInfo, PageDecorator} from '../shared/header-footer.util';
 import {EpubStreamingService, EpubBookInfo} from './epub-streaming.service';
-import {ReaderStateService} from '../state/reader-state.service';
+import {ReaderState, ReaderStateService} from '../state/reader-state.service';
 
 export type {ViewEvent, TextSelection} from './event.service';
 export type {PageInfo, ThemeInfo} from '../shared/header-footer.util';
+
+export function isTapToTurnEnabled(state: Pick<ReaderState, 'tapToTurnPage' | 'flow'>): boolean {
+  return state.tapToTurnPage && state.flow !== 'scrolled';
+}
 
 interface FoliateTocItem {
   label: string;
@@ -129,7 +133,7 @@ export class ReaderViewManagerService {
       next: () => this.next(),
       getCFI: (index: number, range: Range) => this.view?.getCFI(index, range) ?? null,
       getContents: () => this.view?.renderer?.getContents() ?? null,
-      isTapToTurnEnabled: () => this.readerStateService.state().tapToTurnPage,
+      isTapToTurnEnabled: () => isTapToTurnEnabled(this.readerStateService.state()),
       isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled,
       onWordTap: (doc: Document, x: number, y: number, index: number) =>
         this.view ? this.wordAlignmentService.handleTap(doc, x, y, index, this.view) : false,

@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {ReaderAnnotationService} from '../features/annotations/annotation-renderer.service';
 import {ReaderEventService, ViewEvent} from './event.service';
+import {isTapToTurnEnabled as tapToTurnForState} from './view-manager.service';
 
 interface TestView extends HTMLDivElement {
   isFixedLayout: boolean;
@@ -67,7 +68,8 @@ describe('ReaderEventService', () => {
   const getCFI = vi.fn();
   const getContents = vi.fn();
   let tapToTurnEnabled = true;
-  const isTapToTurnEnabled = vi.fn(() => tapToTurnEnabled);
+  let flow: 'paginated' | 'scrolled' = 'paginated';
+  const isTapToTurnEnabled = vi.fn(() => tapToTurnForState({tapToTurnPage: tapToTurnEnabled, flow}));
   let selectionEnabled = true;
   const isSelectionEnabled = vi.fn(() => selectionEnabled);
   let wordTapHandled = false;
@@ -144,6 +146,7 @@ describe('ReaderEventService', () => {
     getCFI.mockReset();
     getContents.mockReset();
     tapToTurnEnabled = true;
+    flow = 'paginated';
     isTapToTurnEnabled.mockClear();
     selectionEnabled = true;
     isSelectionEnabled.mockClear();
@@ -445,6 +448,46 @@ describe('ReaderEventService', () => {
     });
     expect(next).toHaveBeenCalledTimes(1);
     expect(emittedEvents.filter(event => event.type === 'middle-single-tap')).toHaveLength(0);
+  });
+
+  it('does not turn pages on edge taps while the reader is scrolled', () => {
+    tapToTurnEnabled = true;
+    flow = 'scrolled';
+    privateService.longHoldTimeout = setTimeout(() => undefined, 1_000);
+
+    privateService.processIframeClick({
+      type: 'iframe-click',
+      clientX: 40,
+      clientY: 100,
+      iframeLeft: 0,
+      iframeWidth: 600,
+      eventClientX: 20,
+    });
+    privateService.processIframeClick({
+      type: 'iframe-click',
+      clientX: 560,
+      clientY: 100,
+      iframeLeft: 0,
+      iframeWidth: 600,
+      eventClientX: 540,
+    });
+
+    expect(prev).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    expect(emittedEvents.filter(event => event.type === 'middle-single-tap')).toHaveLength(2);
+
+    flow = 'paginated';
+    privateService.longHoldTimeout = setTimeout(() => undefined, 1_000);
+    privateService.processIframeClick({
+      type: 'iframe-click',
+      clientX: 40,
+      clientY: 100,
+      iframeLeft: 0,
+      iframeWidth: 600,
+      eventClientX: 20,
+    });
+
+    expect(prev).toHaveBeenCalledTimes(1);
   });
 
   it('toggles bars instead of turning pages when tap-to-turn is disabled', () => {
