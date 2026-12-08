@@ -75,6 +75,16 @@ describe('ChapterTranslationService', () => {
     expect(service.status()).toBe('done');
   });
 
+  it('skips paragraphs that contain no letters', () => {
+    doc.body.innerHTML = '<p>***</p><p>Hello</p><p>1</p>';
+
+    service.onSectionLoad(doc);
+
+    const request = httpTestingController.expectOne(req => req.method === 'POST');
+    expect((request.request.body as { texts: string[] }).texts).toEqual(['Hello']);
+    request.flush({items: [{index: 0, text: 'Привет'}]});
+  });
+
   it('does nothing when translation is disabled', () => {
     translationEnabled = false;
 

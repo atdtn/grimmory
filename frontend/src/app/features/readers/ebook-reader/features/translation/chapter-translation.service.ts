@@ -63,7 +63,8 @@ export class ChapterTranslationService {
   private translateDocument(doc: Document): void {
     this.cancel();
     const generation = ++this.generation;
-    const paragraphs = extractParagraphs(doc).filter(paragraph => !isLikelyTargetLanguage(paragraph.text));
+    const paragraphs = extractParagraphs(doc)
+      .filter(paragraph => /\p{L}/u.test(paragraph.text) && !isLikelyTargetLanguage(paragraph.text));
     if (paragraphs.length === 0) {
       this.status.set('done');
       return;
