@@ -188,6 +188,7 @@ public class BookLoreUser {
             private String theme;
             private String flow;
             private Boolean tapToTurnPage;
+            private Boolean selectionPopupsEnabled;
         }
 
         @Data

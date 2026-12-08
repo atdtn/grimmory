@@ -188,6 +188,7 @@ export interface EbookReaderSetting {
   isDark: boolean;
   flow: 'paginated' | 'scrolled';
   tapToTurnPage?: boolean;
+  selectionPopupsEnabled?: boolean;
 }
 
 export interface EpubReaderSetting {

@@ -290,7 +290,9 @@
       "maxHeightDesc": "Limit the maximum height of the reading area to fit your screen.",
       "navigation": "Navigation",
       "tapToTurnPage": "Tap to Turn Page",
-      "tapToTurnPageDesc": "Tap the left or right margin to turn pages. Tapping the center toggles the toolbars."
+      "tapToTurnPageDesc": "Tap the left or right margin to turn pages. Tapping the center toggles the toolbars.",
+      "selectionPopupsEnabled": "Text Selection Popup",
+      "selectionPopupsEnabledDesc": "Show the highlight and note popup when text is selected. Turn this off to keep accidental word selection from interrupting page turns; on touch screens this also disables text selection."
     },
     "pdf": {
       "sectionTitle": "PDF Reader: Default Settings",

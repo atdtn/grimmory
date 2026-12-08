@@ -290,7 +290,9 @@
       "maxHeightDesc": "Limita l'alçada màxima de l'àrea de lectura perquè s'adapti a la pantalla.",
       "navigation": "Navegació",
       "tapToTurnPage": "Toca per passar pàgina",
-      "tapToTurnPageDesc": "Toca el marge esquerre o dret per passar pàgina. Si toques el centre, es mostren o s'amaguen les barres d'eines."
+      "tapToTurnPageDesc": "Toca el marge esquerre o dret per passar pàgina. Si toques el centre, es mostren o s'amaguen les barres d'eines.",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "Lector de PDF: configuració per defecte",

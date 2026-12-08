@@ -290,7 +290,9 @@
       "maxHeightDesc": "Ограничьте максимальную высоту области чтения по размеру экрана.",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDF-читалка: настройки по умолчанию",

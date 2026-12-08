@@ -300,6 +300,7 @@
                 type="button"
                 class="option-button"
                 [class.selected]="!tapToTurnPage"
+                [attr.aria-pressed]="!tapToTurnPage"
                 (click)="tapToTurnPage = false">
                 <i class="pi pi-times"></i>
                 <span class="option-text">{{ t('off') }}</span>
@@ -308,6 +309,7 @@
                 type="button"
                 class="option-button"
                 [class.selected]="tapToTurnPage"
+                [attr.aria-pressed]="tapToTurnPage"
                 (click)="tapToTurnPage = true">
                 <i class="pi pi-check"></i>
                 <span class="option-text">{{ t('on') }}</span>
@@ -316,6 +318,37 @@
           </div>
           <p class="setting-description">
             {{ t('tapToTurnPageDesc') }}
+          </p>
+        </div>
+      </div>
+
+      <div class="setting-item">
+        <div class="setting-info">
+          <div class="setting-label-row">
+            <span class="setting-label">{{ t('selectionPopupsEnabled') }}</span>
+            <div class="button-group">
+              <button
+                type="button"
+                class="option-button"
+                [class.selected]="!selectionPopupsEnabled"
+                [attr.aria-pressed]="!selectionPopupsEnabled"
+                (click)="selectionPopupsEnabled = false">
+                <i class="pi pi-times"></i>
+                <span class="option-text">{{ t('off') }}</span>
+              </button>
+              <button
+                type="button"
+                class="option-button"
+                [class.selected]="selectionPopupsEnabled"
+                [attr.aria-pressed]="selectionPopupsEnabled"
+                (click)="selectionPopupsEnabled = true">
+                <i class="pi pi-check"></i>
+                <span class="option-text">{{ t('on') }}</span>
+              </button>
+            </div>
+          </div>
+          <p class="setting-description">
+            {{ t('selectionPopupsEnabledDesc') }}
           </p>
         </div>
       </div>

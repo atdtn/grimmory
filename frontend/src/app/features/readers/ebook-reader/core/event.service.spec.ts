@@ -55,6 +55,7 @@ interface PrivateReaderEventService {
   handleSelectionEnd: (doc: Document) => void;
   handleSelectionChange: (doc: Document) => void;
   handleTouchEnd: (event: TouchEvent, doc: Document) => void;
+  injectMobileSelectionStyles: (doc: Document) => void;
 }
 
 describe('ReaderEventService', () => {
@@ -67,6 +68,8 @@ describe('ReaderEventService', () => {
   const getContents = vi.fn();
   let tapToTurnEnabled = true;
   const isTapToTurnEnabled = vi.fn(() => tapToTurnEnabled);
+  let selectionEnabled = true;
+  const isSelectionEnabled = vi.fn(() => selectionEnabled);
   const postMessageSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
 
   let service: ReaderEventService;
@@ -136,6 +139,8 @@ describe('ReaderEventService', () => {
     getContents.mockReset();
     tapToTurnEnabled = true;
     isTapToTurnEnabled.mockClear();
+    selectionEnabled = true;
+    isSelectionEnabled.mockClear();
     postMessageSpy.mockClear();
 
     doc = document.implementation.createHTMLDocument('reader-doc');
@@ -186,7 +191,7 @@ describe('ReaderEventService', () => {
     view = createView();
     emittedEvents = [];
     service.events$.subscribe(event => emittedEvents.push(event));
-    service.initialize(view, {prev, next, getCFI, getContents, isTapToTurnEnabled});
+    service.initialize(view, {prev, next, getCFI, getContents, isTapToTurnEnabled, isSelectionEnabled});
   });
 
   afterEach(() => {
@@ -457,6 +462,67 @@ describe('ReaderEventService', () => {
         showBelow: true,
       },
     });
+  });
+
+  it('suppresses the selection popup when selection popups are disabled', () => {
+    selectionEnabled = false;
+    Object.defineProperty(navigator, 'maxTouchPoints', {value: 5, configurable: true});
+
+    const selectedRange: RangeLike = {
+      toString: () => 'Highlighted text',
+      getBoundingClientRect: () => new DOMRect(20, 15, 80, 20),
+      commonAncestorContainer: doc.body,
+      startContainer: doc.body,
+      endContainer: doc.body,
+      intersectsNode: () => false,
+    };
+    installSelection(doc, {
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => selectedRange,
+      anchorNode: doc.body,
+      focusNode: doc.body,
+    });
+    getContents.mockReturnValue([{index: 7, doc}]);
+    getCFI.mockReturnValue('epubcfi(/6/2!/4/2:0)');
+
+    privateService.handleSelectionEnd(doc);
+    vi.advanceTimersByTime(20);
+
+    expect(emittedEvents.filter(event => event.type === 'text-selected')).toHaveLength(0);
+  });
+
+  it('disables native text selection inside touch documents when selection popups are disabled', () => {
+    selectionEnabled = false;
+    Object.defineProperty(navigator, 'maxTouchPoints', {value: 5, configurable: true});
+    const styleDoc = document.implementation.createHTMLDocument('touch-disabled');
+
+    privateService.injectMobileSelectionStyles(styleDoc);
+
+    const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
+    expect(style?.textContent).toContain('user-select: none');
+  });
+
+  it('keeps text selection available on desktop when selection popups are disabled', () => {
+    selectionEnabled = false;
+    Object.defineProperty(navigator, 'maxTouchPoints', {value: 0, configurable: true});
+    const styleDoc = document.implementation.createHTMLDocument('desktop-disabled');
+
+    privateService.injectMobileSelectionStyles(styleDoc);
+
+    const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
+    expect(style?.textContent).toContain('user-select: text');
+  });
+
+  it('keeps text selection available on touch devices when selection popups are enabled', () => {
+    selectionEnabled = true;
+    Object.defineProperty(navigator, 'maxTouchPoints', {value: 5, configurable: true});
+    const styleDoc = document.implementation.createHTMLDocument('touch-enabled');
+
+    privateService.injectMobileSelectionStyles(styleDoc);
+
+    const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
+    expect(style?.textContent).toContain('user-select: text');
   });
 
   it('styles draw-annotation events when a stored annotation style exists', () => {

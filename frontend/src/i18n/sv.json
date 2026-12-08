@@ -290,7 +290,9 @@
       "maxHeightDesc": "Begränsa den maximala höjden på läsområdet för att passa din skärm.",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDF-läsare: Standardinställningar",

@@ -199,6 +199,15 @@ export class EpubReaderPreferencesComponent {
     this.readerPreferencesService.updatePreference(['ebookReaderSetting', 'tapToTurnPage'], value);
   }
 
+  get selectionPopupsEnabled(): boolean {
+    return this.userSettings().ebookReaderSetting.selectionPopupsEnabled ?? true;
+  }
+
+  set selectionPopupsEnabled(value: boolean) {
+    this.userSettings().ebookReaderSetting.selectionPopupsEnabled = value;
+    this.readerPreferencesService.updatePreference(['ebookReaderSetting', 'selectionPopupsEnabled'], value);
+  }
+
   increaseFontSize() {
     if (this.fontSize < 72) {
       this.fontSize += 1;

@@ -290,7 +290,9 @@
       "maxHeightDesc": "",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "",

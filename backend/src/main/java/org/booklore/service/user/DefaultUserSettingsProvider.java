@@ -92,6 +92,7 @@ public class DefaultUserSettingsProvider {
                 .theme("gray")
                 .flow("paginated")
                 .tapToTurnPage(true)
+                .selectionPopupsEnabled(true)
                 .build();
     }
 

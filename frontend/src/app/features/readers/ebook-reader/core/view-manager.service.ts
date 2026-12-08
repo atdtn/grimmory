@@ -127,7 +127,8 @@ export class ReaderViewManagerService {
       next: () => this.next(),
       getCFI: (index: number, range: Range) => this.view?.getCFI(index, range) ?? null,
       getContents: () => this.view?.renderer?.getContents() ?? null,
-      isTapToTurnEnabled: () => this.readerStateService.state().tapToTurnPage
+      isTapToTurnEnabled: () => this.readerStateService.state().tapToTurnPage,
+      isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled
     });
   }
 

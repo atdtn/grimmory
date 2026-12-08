@@ -290,7 +290,9 @@
       "maxHeightDesc": "Ograničite maksimalnu visinu područja čitanja kako bi odgovaralo vašem zaslonu.",
       "navigation": "Navigacija",
       "tapToTurnPage": "Dodirnite za okretanje stranice",
-      "tapToTurnPageDesc": "Dodirnite lijevu ili desnu marginu za okretanje stranica. Dodirivanjem sredine uključujete ili isključujete alatne trake."
+      "tapToTurnPageDesc": "Dodirnite lijevu ili desnu marginu za okretanje stranica. Dodirivanjem sredine uključujete ili isključujete alatne trake.",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDF čitač: Zadane postavke",

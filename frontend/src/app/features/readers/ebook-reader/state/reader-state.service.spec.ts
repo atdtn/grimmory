@@ -206,6 +206,34 @@ describe('ReaderStateService', () => {
     expect(service.state().tapToTurnPage).toBe(true);
   });
 
+  it('defaults selection popups to enabled when the setting is absent', async () => {
+    userService.getMyself.mockReturnValue(of({
+      userSettings: {
+        perBookSetting: {epub: 'Global'},
+        ebookReaderSetting: {fontSize: 16},
+      }
+    }));
+    bookService.getBookSetting.mockReturnValue(of({ebookSettings: {}}));
+
+    await firstValueFrom(service.initializeState(1, 2));
+
+    expect(service.state().selectionPopupsEnabled).toBe(true);
+  });
+
+  it('applies disabled selection popups from the user profile', async () => {
+    userService.getMyself.mockReturnValue(of({
+      userSettings: {
+        perBookSetting: {epub: 'Global'},
+        ebookReaderSetting: {fontSize: 16, selectionPopupsEnabled: false},
+      }
+    }));
+    bookService.getBookSetting.mockReturnValue(of({ebookSettings: {}}));
+
+    await firstValueFrom(service.initializeState(1, 2));
+
+    expect(service.state().selectionPopupsEnabled).toBe(false);
+  });
+
   it('ignores unknown theme names', () => {
     const initialTheme = service.state().theme;
 

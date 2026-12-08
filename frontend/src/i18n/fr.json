@@ -290,7 +290,9 @@
       "maxHeightDesc": "Limitez la hauteur maximale de la zone de lecture pour s'adapter à votre écran.",
       "navigation": "",
       "tapToTurnPage": "Appuyer pour Tourner la Page",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "Lecteur PDF : Paramètres par défaut",

@@ -290,7 +290,9 @@
       "maxHeightDesc": "限制阅读区域的最大高度以适应您的屏幕。",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDF 阅读器：默认设置",

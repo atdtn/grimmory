@@ -290,7 +290,9 @@
       "maxHeightDesc": "Встановіть ліміт висоти області читання для оптимального заповнення екрана.",
       "navigation": "Навігація",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDF-рідер: Стандартні налаштування",

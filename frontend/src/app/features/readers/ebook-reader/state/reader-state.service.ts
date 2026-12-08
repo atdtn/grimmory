@@ -20,6 +20,7 @@ export interface ReaderState {
   isDark: boolean;
   flow: 'paginated' | 'scrolled';
   tapToTurnPage: boolean;
+  selectionPopupsEnabled: boolean;
 }
 
 interface LegacyViewerSetting {
@@ -59,6 +60,7 @@ export class ReaderStateService {
     isDark: true,
     flow: 'paginated',
     tapToTurnPage: true,
+    selectionPopupsEnabled: true,
   };
 
   private readonly _state = signal<ReaderState>(this.defaultState);
@@ -131,7 +133,8 @@ export class ReaderStateService {
         if (settings.maxInlineSize != null) newState.maxInlineSize = settings.maxInlineSize;
         if (settings.maxBlockSize != null) newState.maxBlockSize = settings.maxBlockSize;
         if (settings.isDark != null) newState.isDark = settings.isDark;
-       newState.tapToTurnPage = globalSettings.tapToTurnPage ?? true;
+        newState.tapToTurnPage = globalSettings.tapToTurnPage ?? true;
+        newState.selectionPopupsEnabled = globalSettings.selectionPopupsEnabled ?? true;
         if (settings.flow) newState.flow = settings.flow;
         if (settings.theme) {
           const theme = this.themes.find(t => t.name === settings.theme);

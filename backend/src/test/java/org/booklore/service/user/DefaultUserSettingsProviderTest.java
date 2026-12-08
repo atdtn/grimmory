@@ -26,4 +26,13 @@ class DefaultUserSettingsProviderTest {
                 assertInstanceOf(BookLoreUser.UserSettings.EbookReaderSetting.class, value);
         assertEquals(Boolean.TRUE, setting.getTapToTurnPage());
     }
+
+    @Test
+    void ebookReaderDefaults_shouldEnableSelectionPopups() {
+        Object value = provider.getDefaultValue(UserSettingKey.EBOOK_READER_SETTING);
+
+        BookLoreUser.UserSettings.EbookReaderSetting setting =
+                assertInstanceOf(BookLoreUser.UserSettings.EbookReaderSetting.class, value);
+        assertEquals(Boolean.TRUE, setting.getSelectionPopupsEnabled());
+    }
 }

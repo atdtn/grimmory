@@ -290,7 +290,9 @@
       "maxHeightDesc": "Limite a altura máxima da área de leitura para se ajustar à sua tela.",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "Leitor de PDF: Configurações Padrão",

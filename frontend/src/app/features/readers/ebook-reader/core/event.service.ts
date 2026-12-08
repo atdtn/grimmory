@@ -81,6 +81,7 @@ interface ViewCallbacks {
   getCFI: (index: number, range: Range) => string | null;
   getContents: () => { index: number; doc: Document }[] | null;
   isTapToTurnEnabled?: () => boolean;
+  isSelectionEnabled?: () => boolean;
 }
 
 @Service()
@@ -355,13 +356,18 @@ export class ReaderEventService {
     const styleId = 'grimmory-mobile-selection-styles';
     if (doc.getElementById(styleId)) return;
 
+    // Read once per document: this user-level setting is changed outside the reader.
+    const selectionEnabled = this.viewCallbacks?.isSelectionEnabled?.() ?? true;
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const userSelect = selectionEnabled || !isTouchDevice ? 'text' : 'none';
+
     const style = doc.createElement('style');
     style.id = styleId;
     style.textContent = `
       * {
         -webkit-touch-callout: none !important;
-        -webkit-user-select: text !important;
-        user-select: text !important;
+        -webkit-user-select: ${userSelect} !important;
+        user-select: ${userSelect} !important;
       }
     `;
     doc.head.appendChild(style);
@@ -461,6 +467,10 @@ export class ReaderEventService {
   }
 
   private handleSelectionEnd(doc: Document): void {
+    if (!(this.viewCallbacks?.isSelectionEnabled?.() ?? true)) {
+      return;
+    }
+
     setTimeout(() => {
       const selection = doc.defaultView?.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {

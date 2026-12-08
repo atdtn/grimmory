@@ -290,7 +290,9 @@
       "maxHeightDesc": "画面に合わせて読書エリアの最大高さを制限します。",
       "navigation": "",
       "tapToTurnPage": "",
-      "tapToTurnPageDesc": ""
+      "tapToTurnPageDesc": "",
+      "selectionPopupsEnabled": "",
+      "selectionPopupsEnabledDesc": ""
     },
     "pdf": {
       "sectionTitle": "PDFリーダー：デフォルト設定",
