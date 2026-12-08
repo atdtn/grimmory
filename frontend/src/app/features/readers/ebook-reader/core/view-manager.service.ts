@@ -146,7 +146,9 @@ export class ReaderViewManagerService {
               y,
               index,
               this.view,
-              extraction => this.chapterTranslation.translateParagraph(extraction)
+              extraction => this.chapterTranslation.translateParagraph(extraction),
+              element => this.chapterTranslation.collapse(element),
+              () => this.chapterTranslation.cancelPending()
             )
           : false,
       onWordHover: (doc: Document, x: number, y: number, index: number) => {
@@ -155,12 +157,14 @@ export class ReaderViewManagerService {
         }
       },
       onWordSelection: (doc: Document, range: Range, index: number) => {
-        this.chapterTranslation.cancelPending();
-        return this.view ? this.wordAlignmentService.handleSelection(doc, range, index, this.view) : false;
-      },
-      clearWordHighlight: () => {
-        this.wordAlignmentService.clear();
-        this.chapterTranslation.cancelPending();
+        if (!this.view) {
+          return false;
+        }
+        const handled = this.wordAlignmentService.handleSelection(doc, range, index, this.view);
+        if (handled) {
+          this.chapterTranslation.cancelPending();
+        }
+        return handled;
       },
       clearWordPreview: () => this.wordAlignmentService.clearPreview(),
     });

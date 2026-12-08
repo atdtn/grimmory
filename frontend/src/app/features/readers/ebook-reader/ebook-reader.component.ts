@@ -355,8 +355,13 @@ export class EbookReaderComponent implements OnInit {
             this.applyStyles();
             this.sidebarService.updateChapters();
             this.updateSectionFractions();
-            this.wordAlignment.clear();
-            this.chapterTranslation.onSectionLoad(event.detail?.doc);
+            const contents = this.viewManager.getCurrentContents().map(content => content.doc);
+            const loadedDoc = event.detail?.doc;
+            if (loadedDoc && !contents.includes(loadedDoc)) {
+              contents.push(loadedDoc);
+            }
+            this.wordAlignment.clearForDocuments(contents);
+            this.chapterTranslation.onSectionLoad(loadedDoc);
             break;
           case 'relocate':
             this.requestAutoFullscreen();

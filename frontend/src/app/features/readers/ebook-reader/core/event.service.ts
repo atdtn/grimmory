@@ -87,7 +87,6 @@ interface ViewCallbacks {
   onWordTap?: (doc: Document, x: number, y: number, index: number) => boolean;
   onWordHover?: (doc: Document, x: number, y: number, index: number) => void;
   onWordSelection?: (doc: Document, range: Range, index: number) => boolean;
-  clearWordHighlight?: () => void;
   clearWordPreview?: () => void;
 }
 
@@ -184,9 +183,7 @@ export class ReaderEventService {
 
     this.view.addEventListener('relocate', (event: Event) => {
       const e = event as CustomEvent<RelocateEventDetail>;
-      if (e.detail.reason !== 'anchor') {
-        this.viewCallbacks?.clearWordHighlight?.();
-      }
+      this.viewCallbacks?.clearWordPreview?.();
       this.eventSubject.next({type: 'relocate', detail: e.detail});
     });
 
@@ -315,7 +312,7 @@ export class ReaderEventService {
         return;
       }
 
-      this.viewCallbacks?.clearWordHighlight?.();
+      this.viewCallbacks?.clearWordPreview?.();
 
       window.postMessage({
         type: 'iframe-click',
@@ -345,7 +342,7 @@ export class ReaderEventService {
     });
 
     track(doc, 'wheel', () => {
-      this.viewCallbacks?.clearWordHighlight?.();
+      this.viewCallbacks?.clearWordPreview?.();
     }, {passive: true});
 
     if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches) {
@@ -440,7 +437,7 @@ export class ReaderEventService {
     }
 
     if (deltaX > 10 || deltaY > 10) {
-      this.viewCallbacks?.clearWordHighlight?.();
+      this.viewCallbacks?.clearWordPreview?.();
     }
   }
 
@@ -493,7 +490,7 @@ export class ReaderEventService {
           return;
         }
 
-        this.viewCallbacks?.clearWordHighlight?.();
+        this.viewCallbacks?.clearWordPreview?.();
 
         const iframeRect = iframe.getBoundingClientRect();
         const viewportX = iframeRect.left + touch.clientX;

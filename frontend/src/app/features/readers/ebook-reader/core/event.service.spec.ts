@@ -81,7 +81,6 @@ describe('ReaderEventService', () => {
   let wordSelectionHandled = false;
   const onWordSelection = vi.fn(() => wordSelectionHandled);
   const onWordHover = vi.fn();
-  const clearWordHighlight = vi.fn();
   const postMessageSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
 
   let service: ReaderEventService;
@@ -162,7 +161,6 @@ describe('ReaderEventService', () => {
     wordSelectionHandled = false;
     onWordSelection.mockClear();
     onWordHover.mockClear();
-    clearWordHighlight.mockClear();
     postMessageSpy.mockClear();
 
     Object.defineProperty(window, 'matchMedia', {
@@ -230,7 +228,6 @@ describe('ReaderEventService', () => {
       onWordTap,
       onWordSelection,
       onWordHover,
-      clearWordHighlight,
     });
   });
 
@@ -344,7 +341,7 @@ describe('ReaderEventService', () => {
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
     expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
-    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(clearWordPreview).not.toHaveBeenCalled();
     expect(postMessageSpy).not.toHaveBeenCalled();
   });
 
@@ -357,7 +354,7 @@ describe('ReaderEventService', () => {
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
     expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
-    expect(clearWordHighlight).toHaveBeenCalled();
+    expect(clearWordPreview).toHaveBeenCalled();
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
   });
 
@@ -370,7 +367,7 @@ describe('ReaderEventService', () => {
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
     expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
-    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(clearWordPreview).not.toHaveBeenCalled();
     expect(postMessageSpy).not.toHaveBeenCalled();
   });
 
@@ -442,35 +439,28 @@ describe('ReaderEventService', () => {
     expect(onWordHover).toHaveBeenLastCalledWith(doc, 14, 24, 3);
   });
 
-  it('clears a pinned word highlight when a wheel scroll starts', () => {
+  it('clears only the preview when a wheel scroll starts', () => {
     view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
 
     doc.body.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: 80}));
 
-    expect(clearWordHighlight).toHaveBeenCalled();
+    expect(clearWordPreview).toHaveBeenCalled();
   });
 
-  it('clears a pinned word highlight when a touch scroll starts', () => {
+  it('clears only the preview when a touch scroll starts', () => {
     view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
     privateService.touchStartX = 100;
     privateService.touchStartY = 100;
 
     privateService.handleTouchMove(createTouchEvent('touchmove', [{clientX: 102, clientY: 140}]), doc);
 
-    expect(clearWordHighlight).toHaveBeenCalled();
+    expect(clearWordPreview).toHaveBeenCalled();
   });
 
-  it('clears a pinned word highlight before publishing a relocate', () => {
+  it('clears only the preview before publishing a relocate', () => {
     view.dispatchEvent(new CustomEvent('relocate', {detail: {cfi: 'epubcfi(/6/2!/4/2:0)'}}));
 
-    expect(clearWordHighlight).toHaveBeenCalledTimes(1);
-    expect(emittedEvents.at(-1)?.type).toBe('relocate');
-  });
-
-  it('keeps a pinned word highlight on layout-only anchor relocations', () => {
-    view.dispatchEvent(new CustomEvent('relocate', {detail: {reason: 'anchor'}}));
-
-    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(clearWordPreview).toHaveBeenCalledTimes(1);
     expect(emittedEvents.at(-1)?.type).toBe('relocate');
   });
 
@@ -479,7 +469,6 @@ describe('ReaderEventService', () => {
     vi.advanceTimersByTime(300);
 
     expect(clearWordPreview).toHaveBeenCalled();
-    expect(clearWordHighlight).not.toHaveBeenCalled();
     expect(emittedEvents.at(-1)?.type).toBe('text-deselected');
   });
 

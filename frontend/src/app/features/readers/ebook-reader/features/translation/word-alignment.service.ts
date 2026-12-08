@@ -40,8 +40,11 @@ interface ActiveHighlight {
   cfi: string | null;
   style: { color: string; style: AnnotationStyle } | null;
   spans: HTMLElement[];
+  spanIds: number[];
+  wholeBlock: boolean;
   view: WordHighlightView;
   kind: HighlightKind;
+  doc: Document;
 }
 
 interface ActiveKey {
@@ -91,6 +94,7 @@ export class ReaderWordAlignmentService {
   private activeKey: ActiveKey | null = null;
   private tapGeneration = 0;
   private pendingTap = false;
+  private pendingTarget: {element: HTMLElement; offset: number} | null = null;
 
   handleTap(
     doc: Document,
@@ -98,11 +102,12 @@ export class ReaderWordAlignmentService {
     y: number,
     index: number,
     view: WordHighlightView | null,
-    translate: ParagraphTranslator
+    translate: ParagraphTranslator,
+    collapse: (element: HTMLElement) => void = () => undefined,
+    cancelPending: () => void = () => undefined
   ): boolean {
-    this.clear();
-
     if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
+      this.clear();
       return false;
     }
 
@@ -119,15 +124,28 @@ export class ReaderWordAlignmentService {
 
     const translated = this.dom.getParagraph(paragraph);
     if (translated?.alignment) {
+      const pointInTranslation = translated.block.contains(point.node);
       const hit = this.wordAtPoint(point, paragraph, translated);
       if (!hit) {
-        return false;
+        if (pointInTranslation && this.isTappedWord(paragraph, -1, true)) {
+          this.clear();
+          collapse(paragraph);
+          return true;
+        }
+        return pointInTranslation;
       }
       const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
-      const pointInTranslation = translated.block.contains(point.node);
       if (!range || (!pointInTranslation && !this.pointTouchesRange(range, x, y))) {
         return false;
       }
+      if (this.isTappedWord(paragraph, hit.word.id, pointInTranslation)) {
+        cancelPending();
+        this.clear();
+        collapse(paragraph);
+        return true;
+      }
+      cancelPending();
+      this.clear();
       this.applyHighlight(translated, range, [hit.word], index, view, true, 'tap');
       return true;
     }
@@ -136,6 +154,14 @@ export class ReaderWordAlignmentService {
     if (!candidate) {
       return false;
     }
+    if (this.pendingTarget
+      && this.pendingTarget.element === candidate.extraction.element
+      && this.pendingTarget.offset === candidate.offset) {
+      this.clear();
+      collapse(candidate.extraction.element);
+      return true;
+    }
+    this.clear();
     this.requestHighlight(candidate, index, view, translate);
     return true;
   }
@@ -170,8 +196,6 @@ export class ReaderWordAlignmentService {
   }
 
   handleSelection(doc: Document, range: Range, index: number, view: WordHighlightView | null): boolean {
-    this.clear();
-
     if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
       return false;
     }
@@ -199,6 +223,7 @@ export class ReaderWordAlignmentService {
       return false;
     }
 
+    this.clear();
     this.applyHighlight(translated, null, words, index, view, false, 'selection');
     return true;
   }
@@ -214,6 +239,25 @@ export class ReaderWordAlignmentService {
     }
   }
 
+  clearForDocuments(docs: Document[]): void {
+    if (this.active && !docs.includes(this.active.doc)) {
+      this.clearActive();
+    }
+    if (this.pendingTarget && !docs.includes(this.pendingTarget.element.ownerDocument)) {
+      this.cancelPendingTap();
+    }
+  }
+
+  private isTappedWord(paragraph: HTMLElement, wordId: number, inTranslation: boolean): boolean {
+    if (this.active?.kind !== 'tap' || this.activeKey?.element !== paragraph) {
+      return false;
+    }
+    if (inTranslation) {
+      return this.active.wholeBlock || this.active.spanIds.includes(wordId);
+    }
+    return this.activeKey.ids.length === 1 && this.activeKey.ids[0] === wordId;
+  }
+
   private requestHighlight(
     candidate: SourceTapCandidate,
     index: number,
@@ -222,11 +266,13 @@ export class ReaderWordAlignmentService {
   ): void {
     const generation = ++this.tapGeneration;
     this.pendingTap = true;
+    this.pendingTarget = {element: candidate.extraction.element, offset: candidate.offset};
     void translate(candidate.extraction)
       .then(translated => this.applyPendingHighlight(translated, candidate, index, view, generation))
       .catch(() => {
         if (generation === this.tapGeneration) {
           this.pendingTap = false;
+          this.pendingTarget = null;
         }
       });
   }
@@ -242,6 +288,7 @@ export class ReaderWordAlignmentService {
       return;
     }
     this.pendingTap = false;
+    this.pendingTarget = null;
     if (!this.canHighlight(translated)) {
       return;
     }
@@ -254,7 +301,7 @@ export class ReaderWordAlignmentService {
     }
 
     const range = rangeForOffsets(candidate.extraction, word.start, word.end);
-    if (!range || !this.pointTouchesRange(range, candidate.x, candidate.y)) {
+    if (!range) {
       return;
     }
 
@@ -323,6 +370,7 @@ export class ReaderWordAlignmentService {
   private cancelPendingTap(): void {
     this.tapGeneration++;
     this.pendingTap = false;
+    this.pendingTarget = null;
   }
 
   private clearActive(): void {
@@ -437,8 +485,7 @@ export class ReaderWordAlignmentService {
   ): void {
     const cfi = drawSource && range ? view.getCFI(index, range) : null;
     const ids = new Set(words.map(word => word.id));
-    const spans = Array.from(translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]'))
-      .filter(span => ids.has(Number(span.dataset['sourceWordId'])));
+    const spans = this.translationSpans(translated, words);
     spans.forEach(span => span.classList.add(TRANSLATION_WORD_ACTIVE_CLASS));
 
     const savedAnnotation = cfi ? this.annotations.getAnnotationStyle(cfi) : undefined;
@@ -449,8 +496,49 @@ export class ReaderWordAlignmentService {
       view.addAnnotation({value: cfi});
     }
 
-    this.active = {cfi: transientStyle ? cfi : null, style: transientStyle, spans, view, kind};
+    const spanIds = spans
+      .map(span => Number(span.dataset['sourceWordId']))
+      .filter(id => Number.isFinite(id));
+    const wholeBlock = spans.length === 1 && spans[0] === translated.block;
+
+    this.active = {
+      cfi: transientStyle ? cfi : null,
+      style: transientStyle,
+      spans,
+      spanIds,
+      wholeBlock,
+      view,
+      kind,
+      doc: translated.element.ownerDocument,
+    };
     this.activeKey = {element: translated.element, ids: [...ids]};
+  }
+
+  private translationSpans(translated: TranslatedParagraph, words: SourceWord[]): HTMLElement[] {
+    const mapped = Array.from(translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]'));
+    const ids = new Set(words.map(word => word.id));
+    const exact = mapped.filter(span => ids.has(Number(span.dataset['sourceWordId'])));
+    if (exact.length > 0) {
+      return exact;
+    }
+    if (words.length !== 1) {
+      return [];
+    }
+    if (mapped.length === 0) {
+      return [translated.block];
+    }
+
+    const target = words[0].id;
+    let nearest = mapped[0];
+    let distance = Math.abs(Number(nearest.dataset['sourceWordId']) - target);
+    for (const span of mapped.slice(1)) {
+      const candidateDistance = Math.abs(Number(span.dataset['sourceWordId']) - target);
+      if (candidateDistance < distance) {
+        nearest = span;
+        distance = candidateDistance;
+      }
+    }
+    return [nearest];
   }
 
   private resolvePoint(doc: Document, x: number, y: number): WordHit | null {

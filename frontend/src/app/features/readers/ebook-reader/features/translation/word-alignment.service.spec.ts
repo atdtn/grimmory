@@ -280,10 +280,11 @@ describe('ReaderWordAlignmentService', () => {
     expect(view.deleteAnnotation).not.toHaveBeenCalled();
   });
 
-  it('clears the pair when a selection misses translated paragraphs', () => {
+  it('keeps the pinned pair when a selection misses translated paragraphs', () => {
     const paragraph = translatedParagraph();
     installCaretRangeAt(paragraph.firstChild as Text, 7);
     service.handleTap(doc, 10, 20, 0, view, translate);
+    view.deleteAnnotation.mockClear();
 
     doc.body.insertAdjacentHTML('beforeend', '<p>Plain paragraph</p>');
     const plainText = doc.querySelectorAll('p')[1].firstChild as Text;
@@ -292,7 +293,7 @@ describe('ReaderWordAlignmentService', () => {
     range.setEnd(plainText, 4);
 
     expect(service.handleSelection(doc, range, 0, view)).toBe(false);
-    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
   });
 
   it('keeps a tapped pair while the pointer hovers another word', () => {
@@ -378,6 +379,30 @@ describe('ReaderWordAlignmentService', () => {
     expect(view.addAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
     expect(extraction.element.querySelector<HTMLElement>('[data-source-word-id="1"]')!
       .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('still highlights a pending tap after the layout moved', async () => {
+    doc.body.innerHTML = '<p>Hello brave world</p>';
+    const [extraction] = extractParagraphs(doc);
+    const deferred = deferredTranslation();
+    translate.mockReturnValueOnce(deferred.promise);
+    installCaretRangeAt(extraction.element.firstChild as Text, 7);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      value: () => [new DOMRect(1000, 1000, 10, 10)],
+      configurable: true,
+    });
+    try {
+      deferred.resolve(dom.setTranslation(extraction, 'Привет храбрый мир', alignment));
+      await deferred.promise;
+      await Promise.resolve();
+
+      expect(view.addAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    } finally {
+      Reflect.deleteProperty(Range.prototype, 'getClientRects');
+    }
   });
 
   it('resolves a tap at the word end boundary after the response', async () => {
@@ -585,6 +610,248 @@ describe('ReaderWordAlignmentService', () => {
     } finally {
       Reflect.deleteProperty(Range.prototype, 'getClientRects');
     }
+  });
+
+  it('keeps the pinned pair when a tap misses every word', () => {
+    doc.body.innerHTML = '<p>Hello, brave world</p>';
+    const [extraction] = extractParagraphs(doc);
+    dom.setTranslation(extraction, 'Привет, храбрый мир', {
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 7, end: 12, text: 'brave'},
+        {id: 2, start: 13, end: 18, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет, ', sourceId: 0},
+        {text: 'храбрый ', sourceId: 1},
+        {text: 'мир', sourceId: 2},
+      ],
+    });
+    const textNode = extraction.element.firstChild as Text;
+    installCaretRangeAt(textNode, 8);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+    view.deleteAnnotation.mockClear();
+    const span = extraction.element.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+
+    installCaretRangeAt(textNode, 6);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(false);
+
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('highlights a neighbouring translated segment when DeepL dropped the word tag', () => {
+    const paragraph = translatedParagraph({
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'brave'},
+        {id: 2, start: 12, end: 17, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет храбрый мир', sourceId: 1},
+      ],
+    });
+    installCaretRangeAt(paragraph.firstChild as Text, 13);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('cancels another pending request when an already translated word is tapped', () => {
+    const paragraph = translatedParagraph();
+    const cancelPending = vi.fn();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, vi.fn(), cancelPending)).toBe(true);
+
+    expect(cancelPending).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks a single translated segment when two are equally close', () => {
+    const paragraph = translatedParagraph({
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'brave'},
+        {id: 2, start: 12, end: 17, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет ', sourceId: 0},
+        {text: 'храбрый ', sourceId: null},
+        {text: 'мир', sourceId: 2},
+      ],
+    });
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="0"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+    expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="2"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
+  it('highlights the whole translation when no segment carries a source id', () => {
+    const paragraph = translatedParagraph({
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'brave'},
+        {id: 2, start: 12, end: 17, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет храбрый мир', sourceId: null},
+      ],
+    });
+    const collapse = vi.fn();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+
+    const block = paragraph.querySelector<HTMLElement>('.grimmory-translation')!;
+    expect(block.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+
+    installCaretRangeAt(block.firstChild as Text, 2);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+
+    expect(collapse).toHaveBeenCalledWith(paragraph);
+  });
+
+  it('collapses the translated paragraph when the same word is tapped again', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    const collapse = vi.fn();
+    installCaretRangeAt(textNode, 7);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+    view.deleteAnnotation.mockClear();
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+
+    expect(collapse).toHaveBeenCalledWith(paragraph);
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
+  it('collapses the translated paragraph when the highlighted segment is tapped', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    const collapse = vi.fn();
+    installCaretRangeAt(textNode, 7);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+    view.deleteAnnotation.mockClear();
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+    installCaretRangeAt(span.firstChild as Text, 2);
+
+    expect(service.handleTap(doc, 500, 500, 0, view, translate, collapse)).toBe(true);
+
+    expect(collapse).toHaveBeenCalledWith(paragraph);
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
+  it('collapses when the fallback-highlighted segment is tapped', () => {
+    const paragraph = translatedParagraph({
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'brave'},
+        {id: 2, start: 12, end: 17, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет храбрый мир', sourceId: 1},
+      ],
+    });
+    const textNode = paragraph.firstChild as Text;
+    const collapse = vi.fn();
+    installCaretRangeAt(textNode, 13);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+    installCaretRangeAt(span.firstChild as Text, 2);
+
+    expect(service.handleTap(doc, 500, 500, 0, view, translate, collapse)).toBe(true);
+
+    expect(collapse).toHaveBeenCalledWith(paragraph);
+  });
+
+  it('cancels a pending translation when the same word is tapped again', async () => {
+    doc.body.innerHTML = '<p>Hello brave world</p>';
+    const [extraction] = extractParagraphs(doc);
+    const deferred = deferredTranslation();
+    const collapse = vi.fn();
+    translate.mockReturnValueOnce(deferred.promise);
+    installCaretRangeAt(extraction.element.firstChild as Text, 7);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+
+    expect(collapse).toHaveBeenCalledWith(extraction.element);
+
+    deferred.resolve(dom.setTranslation(extraction, 'Привет храбрый мир', alignment));
+    await deferred.promise;
+    await Promise.resolve();
+
+    expect(view.addAnnotation).not.toHaveBeenCalled();
+  });
+
+  it('consumes a tap on unaligned text inside the translation block', () => {
+    const paragraph = translatedParagraph({
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'brave'},
+        {id: 2, start: 12, end: 17, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет ', sourceId: 0},
+        {text: 'храбрый ', sourceId: 1},
+        {text: 'мир', sourceId: 2},
+        {text: '!', sourceId: null},
+      ],
+    });
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+    view.deleteAnnotation.mockClear();
+    const block = paragraph.querySelector<HTMLElement>('.grimmory-translation')!;
+    const plain = Array.from(block.childNodes).find(node => node.nodeType === Node.TEXT_NODE) as Text;
+    installCaretRangeAt(plain, 0);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate)).toBe(true);
+
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
+  });
+
+  it('does not collapse a whole-block pair from a punctuation tap in the source', () => {
+    doc.body.innerHTML = '<p>Hello, brave world</p>';
+    const [extraction] = extractParagraphs(doc);
+    dom.setTranslation(extraction, 'Привет, храбрый мир', {
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 7, end: 12, text: 'brave'},
+        {id: 2, start: 13, end: 18, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет, храбрый мир', sourceId: null},
+      ],
+    });
+    const textNode = extraction.element.firstChild as Text;
+    const collapse = vi.fn();
+    installCaretRangeAt(textNode, 8);
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(true);
+
+    installCaretRangeAt(textNode, 6);
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, collapse)).toBe(false);
+    expect(collapse).not.toHaveBeenCalled();
+  });
+
+  it('clears a pinned pair only when its document is no longer visible', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    service.handleTap(doc, 10, 20, 0, view, translate);
+
+    service.clearForDocuments([doc]);
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
+
+    service.clearForDocuments([document.implementation.createHTMLDocument('next')]);
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
   });
 
   it('returns false when the caret is unavailable or no view is supplied', () => {

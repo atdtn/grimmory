@@ -44,14 +44,17 @@ export class ChapterTranslationService {
   }
 
   onSectionLoad(doc: Document | null | undefined): void {
-    this.cancelPending();
-    this.removeActive();
+    if (this.pending && !this.pending.element.ownerDocument.isConnected) {
+      this.settleStale(this.pending);
+    }
     if (!doc) {
       return;
     }
     const visible = this.stateService.state().translationEnabled && this.available();
     this.dom.setVisible(doc, visible);
-    this.status.set('idle');
+    if (!this.active && !this.pending) {
+      this.status.set('idle');
+    }
   }
 
   setEnabled(doc: Document | null, enabled: boolean): void {
@@ -118,6 +121,7 @@ export class ChapterTranslationService {
     pending.subscription = this.api.translate(this.bookId, this.bookFileId, [extraction.text], true).subscribe({
       next: response => {
         if (!this.isCurrent(pending)) {
+          this.settleStale(pending);
           return;
         }
         const item = response.items.at(0);
@@ -133,6 +137,7 @@ export class ChapterTranslationService {
       },
       error: (error: unknown) => {
         if (!this.isCurrent(pending)) {
+          this.settleStale(pending);
           return;
         }
         this.fail(pending, error);
@@ -163,6 +168,15 @@ export class ChapterTranslationService {
     pending.resolve(null);
   }
 
+  private settleStale(pending: PendingTranslation): void {
+    if (this.pending === pending) {
+      this.pending = null;
+      this.status.set('idle');
+    }
+    pending.subscription?.unsubscribe();
+    pending.resolve(null);
+  }
+
   cancelPending(): void {
     const pending = this.pending;
     if (!pending) {
@@ -173,6 +187,16 @@ export class ChapterTranslationService {
     pending.subscription?.unsubscribe();
     pending.resolve(null);
     this.status.set('idle');
+  }
+
+  collapse(element: HTMLElement): void {
+    if (this.pending?.element === element) {
+      this.cancelPending();
+    }
+    if (this.active?.element === element) {
+      this.removeActive();
+      this.status.set('idle');
+    }
   }
 
   private removeActive(): void {

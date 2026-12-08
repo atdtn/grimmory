@@ -28,7 +28,9 @@ describe('ReaderViewManagerService wiring', () => {
       y: number,
       index: number,
       view: unknown,
-      translate: (extraction: unknown) => unknown
+      translate: (extraction: unknown) => unknown,
+      collapse: (element: HTMLElement) => void,
+      cancelPending: () => void
     ) => boolean;
     const alignment = {
       handleTap: vi.fn<TapFn>(() => true),
@@ -39,6 +41,7 @@ describe('ReaderViewManagerService wiring', () => {
     const chapterTranslation = {
       translateParagraph: vi.fn(() => Promise.resolve(null)),
       cancelPending: vi.fn(),
+      collapse: vi.fn(),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -78,32 +81,37 @@ describe('ReaderViewManagerService wiring', () => {
 
     expect(callbacks.onWordTap(doc, 12, 34, 5)).toBe(true);
 
-    expect(alignment.handleTap).toHaveBeenCalledWith(doc, 12, 34, 5, expect.anything(), expect.any(Function));
-    const [, , , , view, translate] = alignment.handleTap.mock.calls[0];
+    expect(alignment.handleTap).toHaveBeenCalledWith(
+      doc, 12, 34, 5, expect.anything(), expect.any(Function), expect.any(Function), expect.any(Function)
+    );
+    const [, , , , view, translate, collapse, cancelPending] = alignment.handleTap.mock.calls[0];
     expect((view as HTMLElement).tagName.toLowerCase()).toBe('foliate-view');
     translate(extraction);
     expect(chapterTranslation.translateParagraph).toHaveBeenCalledWith(extraction);
+    collapse(extraction.element);
+    expect(chapterTranslation.collapse).toHaveBeenCalledWith(extraction.element);
+    cancelPending();
+    expect(chapterTranslation.cancelPending).toHaveBeenCalledTimes(1);
   });
 
-  it('cancels the pending translation when a text selection starts', () => {
+  it('cancels the pending translation only when a selection is applied', () => {
     const {callbacks, alignment, chapterTranslation} = configure({tapToTurnPage: true, flow: 'paginated'});
     const doc = document.implementation.createHTMLDocument('book');
     const range = doc.createRange();
 
     expect(callbacks.onWordSelection(doc, range, 3)).toBe(true);
-
     expect(chapterTranslation.cancelPending).toHaveBeenCalledTimes(1);
-    expect(alignment.handleSelection).toHaveBeenCalledWith(doc, range, 3, expect.anything());
+
+    alignment.handleSelection.mockReturnValueOnce(false);
+    expect(callbacks.onWordSelection(doc, range, 3)).toBe(false);
+    expect(chapterTranslation.cancelPending).toHaveBeenCalledTimes(1);
   });
 
-  it('wires the full and preview clear callbacks', () => {
-    const {callbacks, alignment, chapterTranslation} = configure({tapToTurnPage: true, flow: 'paginated'});
+  it('wires the preview clear callback', () => {
+    const {callbacks, alignment} = configure({tapToTurnPage: true, flow: 'paginated'});
 
-    callbacks.clearWordHighlight();
     callbacks.clearWordPreview();
 
-    expect(alignment.clear).toHaveBeenCalledTimes(1);
-    expect(chapterTranslation.cancelPending).toHaveBeenCalledTimes(1);
     expect(alignment.clearPreview).toHaveBeenCalledTimes(1);
   });
 });

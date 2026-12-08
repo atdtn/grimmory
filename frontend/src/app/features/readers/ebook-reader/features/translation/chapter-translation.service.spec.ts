@@ -179,18 +179,73 @@ describe('ChapterTranslationService', () => {
     expect(messageService.add).not.toHaveBeenCalled();
   });
 
-  it('drops a pending request and the old block when a new section loads', async () => {
+  it('keeps a pending and a finished translation when a new section loads', async () => {
     const first = service.translateParagraph(paragraphs[0]);
     const request = postRequests()[0];
 
     const nextDoc = createDoc('<p>Next</p>');
     service.onSectionLoad(nextDoc);
 
+    expect(request.cancelled).toBe(false);
+    request.flush({items: [{index: 0, text: 'Привет мир'}]});
+    const translated = await first;
+
+    expect(translated?.element).toBe(paragraphs[0].element);
+    expect(paragraphs[0].element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)?.textContent).toBe('Привет мир');
+
+    service.onSectionLoad(nextDoc);
+
+    expect(paragraphs[0].element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)?.textContent).toBe('Привет мир');
+    expect(dom.getParagraph(paragraphs[0].element)).not.toBeNull();
+    expect(service.status()).toBe('done');
+  });
+
+  it('settles a request for a detached document without leaking state', async () => {
+    const promise = service.translateParagraph(paragraphs[0]);
+    const request = postRequests()[0];
+    Object.defineProperty(doc, 'isConnected', {value: false, configurable: true});
+
+    service.onSectionLoad(createDoc('<p>Next</p>'));
+
     expect(request.cancelled).toBe(true);
-    expect(await first).toBeNull();
-    expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).toBeNull();
+    expect(await promise).toBeNull();
+    expect(service.status()).toBe('idle');
+    expect(paragraphs[0].element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).toBeNull();
+    expect(messageService.add).not.toHaveBeenCalled();
+  });
+
+  it('collapses a finished translation on request', async () => {
+    const finished = service.translateParagraph(paragraphs[0]);
+    postRequests()[0].flush({items: [{index: 0, text: 'Привет мир'}]});
+    await finished;
+
+    service.collapse(paragraphs[0].element);
+
+    expect(paragraphs[0].element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).toBeNull();
+    expect(dom.getParagraph(paragraphs[0].element)).toBeNull();
+    expect(service.status()).toBe('idle');
+  });
+
+  it('cancels a pending request when the same paragraph is collapsed', async () => {
+    const pending = service.translateParagraph(paragraphs[0]);
+    const request = postRequests()[0];
+
+    service.collapse(paragraphs[0].element);
+
+    expect(request.cancelled).toBe(true);
+    expect(await pending).toBeNull();
     expect(service.status()).toBe('idle');
     expect(messageService.add).not.toHaveBeenCalled();
+  });
+
+  it('leaves another paragraph alone when collapsing a translated one', async () => {
+    const finished = service.translateParagraph(paragraphs[1]);
+    postRequests()[0].flush({items: [{index: 0, text: 'Второй абзац'}]});
+    await finished;
+
+    service.collapse(paragraphs[0].element);
+
+    expect(dom.getParagraph(paragraphs[1].element)?.block.textContent).toBe('Второй абзац');
   });
 
   it('clears everything on reset without reviving a stale response', async () => {
