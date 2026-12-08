@@ -27,6 +27,7 @@ public class TranslationService {
     static final int MAX_TEXTS_PER_REQUEST = 50;
     static final int MAX_REQUEST_CHARS = 100_000;
     static final int MAX_TEXT_CHARS = 12_000;
+    static final String AUTO_SOURCE_LANG = "AUTO";
         private static final String DEFAULT_TARGET_LANG = "RU";
 
     private final TranslationSettingsService settingsService;
@@ -51,7 +52,8 @@ public class TranslationService {
             throw ApiError.GENERIC_BAD_REQUEST.createException("Texts to translate are required.");
         }
 
-        String sourceLang = normalizeSourceLang(request.getSourceLang());
+        String deepLSourceLang = normalizeSourceLang(request.getSourceLang());
+        String cacheSourceLang = deepLSourceLang == null ? AUTO_SOURCE_LANG : deepLSourceLang;
         String targetLang = normalizeLang(request.getTargetLang(), DEFAULT_TARGET_LANG);
         boolean aligned = request.isAlign();
 
@@ -62,10 +64,10 @@ public class TranslationService {
         }
 
         Map<String, TranslationCacheEntity> cached = cacheService.findCached(
-                bookFileId, uniqueByHash.keySet(), sourceLang, targetLang, aligned);
+                bookFileId, uniqueByHash.keySet(), cacheSourceLang, targetLang, aligned);
 
         Map<String, FreshTranslation> fresh = translateMisses(
-                apiKey, bookFileId, uniqueByHash, cached, sourceLang, targetLang, aligned);
+                apiKey, bookFileId, uniqueByHash, cached, deepLSourceLang, cacheSourceLang, targetLang, aligned);
 
         TranslationResponse response = new TranslationResponse();
         List<TranslationResponse.Item> items = new ArrayList<>(texts.size());
@@ -92,7 +94,8 @@ public class TranslationService {
 
     private Map<String, FreshTranslation> translateMisses(
             String apiKey, Long bookFileId, Map<String, String> uniqueByHash,
-            Map<String, TranslationCacheEntity> cached, String sourceLang, String targetLang, boolean aligned) {
+            Map<String, TranslationCacheEntity> cached, String deepLSourceLang, String cacheSourceLang,
+            String targetLang, boolean aligned) {
         List<Map.Entry<String, String>> misses = uniqueByHash.entrySet().stream()
                 .filter(entry -> !cached.containsKey(entry.getKey()))
                 .toList();
@@ -113,7 +116,7 @@ public class TranslationService {
                     .map(text -> text.tagging() != null ? text.tagging().xml() : text.text())
                     .toList();
 
-            DeepLResponse deepLResponse = deepLClient.translate(apiKey, requestTexts, sourceLang, targetLang, aligned);
+            DeepLResponse deepLResponse = deepLClient.translate(apiKey, requestTexts, deepLSourceLang, targetLang, aligned);
             List<DeepLResponse.Translation> translations = deepLResponse.getTranslations();
             if (translations.size() != batch.size()) {
                 throw ApiError.INTERNAL_SERVER_ERROR.createException("DeepL returned an unexpected number of translations.");
@@ -141,7 +144,7 @@ public class TranslationService {
             ordered.sort(java.util.Comparator.comparingInt(PartResult::partIndex));
             FreshTranslation merged = mergeParts(ordered);
             fresh.put(miss.getKey(), merged);
-            cacheService.save(bookFileId, miss.getKey(), sourceLang, targetLang, aligned,
+            cacheService.save(bookFileId, miss.getKey(), cacheSourceLang, targetLang, aligned,
                     miss.getValue(), merged.text(), writeAlignment(merged.alignment()));
         }
         return fresh;

@@ -147,7 +147,7 @@ class TranslationServiceTest {
                 .sourceHash(hash)
                 .translatedText("Привет")
                 .build();
-        when(cacheService.findCached(eq(10L), anyCollection(), eq((String) null), eq("RU"), eq(false)))
+        when(cacheService.findCached(eq(10L), anyCollection(), eq("AUTO"), eq("RU"), eq(false)))
                 .thenReturn(java.util.Map.of(hash, cached));
 
         TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
@@ -180,7 +180,7 @@ class TranslationServiceTest {
         assertEquals("translated-Hello", result.getItems().get(0).getText());
         assertEquals("translated-Hello", result.getItems().get(1).getText());
         verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
-        verify(cacheService, times(1)).save(eq(10L), anyString(), eq((String) null), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
+        verify(cacheService, times(1)).save(eq(10L), anyString(), eq("AUTO"), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
     }
 
     @Test
@@ -242,6 +242,22 @@ class TranslationServiceTest {
         sentBatches.forEach(batch -> assertTrue(
                 batch.stream().mapToInt(String::length).sum() <= 100_000,
                 "batch must respect the character budget"));
+    }
+
+    @Test
+    @DisplayName("Should cache auto-detected source language as AUTO while letting DeepL detect it")
+    void translate_whenSourceLangMissing_shouldUseAutoCacheKey() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+                .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
+
+        TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
+
+        assertEquals("Hello", result.getItems().getFirst().getText());
+        verify(cacheService).findCached(eq(10L), anyCollection(), eq("AUTO"), eq("RU"), eq(false));
+        verify(cacheService).save(eq(10L), anyString(), eq("AUTO"), eq("RU"), eq(false),
+                eq("Hello"), eq("Hello"), eq(null));
     }
 
     private DeepLResponse echoResponse(List<String> chunk) {
