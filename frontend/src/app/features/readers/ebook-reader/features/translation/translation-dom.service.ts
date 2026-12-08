@@ -4,6 +4,7 @@ import {
   TRANSLATION_BLOCK_CLASS,
   TRANSLATION_HIDDEN_CLASS,
 } from './paragraph-text.util';
+import {TranslationAlignment} from './translation-api.service';
 
 export interface TranslatedParagraph {
   element: HTMLElement;
@@ -15,7 +16,11 @@ export interface TranslatedParagraph {
 export class TranslationDomService {
   private readonly registry = new WeakMap<HTMLElement, TranslatedParagraph>();
 
-  setTranslation(extraction: ParagraphExtraction, translatedText: string): TranslatedParagraph {
+  setTranslation(
+    extraction: ParagraphExtraction,
+    translatedText: string,
+    alignment: TranslationAlignment | null = null
+  ): TranslatedParagraph {
     this.ensureStyles(extraction.element.ownerDocument);
 
     let block = extraction.element.lastElementChild;
@@ -26,7 +31,22 @@ export class TranslationDomService {
       extraction.element.appendChild(block);
     }
 
-    block.textContent = translatedText;
+    block.textContent = '';
+    if (alignment && alignment.segments.length > 0) {
+      for (const segment of alignment.segments) {
+        if (segment.sourceId == null) {
+          block.appendChild(extraction.element.ownerDocument.createTextNode(segment.text));
+        } else {
+          const span = extraction.element.ownerDocument.createElement('span');
+          span.className = 'grimmory-translation-segment';
+          span.dataset['sourceWordId'] = String(segment.sourceId);
+          span.textContent = segment.text;
+          block.appendChild(span);
+        }
+      }
+    } else {
+      block.textContent = translatedText;
+    }
 
     const translated: TranslatedParagraph = {
       element: extraction.element,

@@ -70,7 +70,8 @@ export class ChapterTranslationService {
       concatMap(batch => this.api.translate(
         this.bookId,
         this.bookFileId,
-        batch.map(paragraph => paragraph.text)
+        batch.map(paragraph => paragraph.text),
+        true
       ).pipe(map(response => ({batch, response})))),
       tap({error: () => this.status.set('error')})
     ).subscribe({
@@ -81,7 +82,7 @@ export class ChapterTranslationService {
         for (const item of response.items) {
           const paragraph = batch[item.index];
           if (paragraph && item.text) {
-            this.dom.setTranslation(paragraph, item.text);
+            this.dom.setTranslation(paragraph, item.text, item.alignment ?? null);
           }
         }
       },
