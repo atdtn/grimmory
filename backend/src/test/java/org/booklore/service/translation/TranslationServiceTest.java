@@ -62,13 +62,17 @@ class TranslationServiceTest {
     }
 
     private BookFileEntity epubFile(Long bookId) {
+        return bookFile(bookId, BookFileType.EPUB);
+    }
+
+    private BookFileEntity bookFile(Long bookId, BookFileType type) {
         BookEntity book = new BookEntity();
         book.setId(bookId);
         return BookFileEntity.builder()
                 .id(10L)
                 .book(book)
                 .isBookFormat(true)
-                .bookType(BookFileType.EPUB)
+                .bookType(type)
                 .build();
     }
 
@@ -94,10 +98,24 @@ class TranslationServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject a non-EPUB file")
-    void translate_whenFileIsNotEpub_shouldReject() {
+    @DisplayName("Should translate book formats other than EPUB")
+    void translate_whenFileIsFb2_shouldTranslate() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L))
+                .thenReturn(Optional.of(bookFile(1L, BookFileType.FB2)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+                .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
+
+        TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
+
+        assertEquals("Hello", result.getItems().getFirst().getText());
+    }
+
+    @Test
+    @DisplayName("Should reject a file that is not a book format")
+    void translate_whenFileIsNotABookFormat_shouldReject() {
         BookFileEntity file = epubFile(1L);
-        file.setBookType(BookFileType.PDF);
+        file.setBookFormat(false);
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(file));
 
         assertThrows(APIException.class, () -> service.translate(1L, 10L, request(List.of("Hello"))));

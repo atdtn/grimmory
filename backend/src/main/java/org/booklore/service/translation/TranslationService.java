@@ -11,7 +11,6 @@ import org.booklore.model.dto.TranslationRequest;
 import org.booklore.model.dto.TranslationResponse;
 import org.booklore.model.entity.BookFileEntity;
 import org.booklore.model.entity.TranslationCacheEntity;
-import org.booklore.model.enums.BookFileType;
 import org.booklore.repository.BookFileRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -44,8 +43,7 @@ public class TranslationService {
                 .filter(candidate -> candidate.getBook() != null
                         && bookId != null
                         && bookId.equals(candidate.getBook().getId())
-                        && candidate.isBookFormat()
-                        && candidate.getBookType() == BookFileType.EPUB)
+                        && candidate.isBookFormat())
                 .orElseThrow(() -> ApiError.BOOK_NOT_FOUND.createException(bookId));
 
         String apiKey = settingsService.getRequiredApiKeyForCurrentUser();
