@@ -70,6 +70,8 @@ describe('ReaderEventService', () => {
   const isTapToTurnEnabled = vi.fn(() => tapToTurnEnabled);
   let selectionEnabled = true;
   const isSelectionEnabled = vi.fn(() => selectionEnabled);
+  let wordTapHandled = false;
+  const onWordTap = vi.fn(() => wordTapHandled);
   const postMessageSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
 
   let service: ReaderEventService;
@@ -141,6 +143,8 @@ describe('ReaderEventService', () => {
     isTapToTurnEnabled.mockClear();
     selectionEnabled = true;
     isSelectionEnabled.mockClear();
+    wordTapHandled = false;
+    onWordTap.mockClear();
     postMessageSpy.mockClear();
 
     doc = document.implementation.createHTMLDocument('reader-doc');
@@ -191,7 +195,15 @@ describe('ReaderEventService', () => {
     view = createView();
     emittedEvents = [];
     service.events$.subscribe(event => emittedEvents.push(event));
-    service.initialize(view, {prev, next, getCFI, getContents, isTapToTurnEnabled, isSelectionEnabled});
+    service.initialize(view, {
+      prev,
+      next,
+      getCFI,
+      getContents,
+      isTapToTurnEnabled,
+      isSelectionEnabled,
+      onWordTap,
+    });
   });
 
   afterEach(() => {
@@ -293,6 +305,41 @@ describe('ReaderEventService', () => {
 
     expect(emittedEvents.filter(event => event.type === 'middle-single-tap')).toHaveLength(2);
     expect(emittedEvents.at(-1)?.type).toBe('middle-single-tap');
+  });
+
+  it('intercepts iframe clicks on translated words before page turn', () => {
+    getContents.mockReturnValue([{index: 7, doc}]);
+    wordTapHandled = true;
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(postMessageSpy).not.toHaveBeenCalled();
+  });
+
+  it('lets iframe clicks fall through when no translated word is handled', () => {
+    getContents.mockReturnValue([{index: 7, doc}]);
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
+  });
+
+  it('intercepts short touch taps on translated words before posting the click', () => {
+    getContents.mockReturnValue([{index: 5, doc}]);
+    wordTapHandled = true;
+    privateService.touchStartX = 120;
+    privateService.touchStartY = 90;
+    privateService.touchStartTime = Date.now() - 100;
+
+    const tap = createTouchEvent('touchend', [{clientX: 122, clientY: 92}]);
+    privateService.handleTouchEnd(tap, doc);
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 122, 92, 5);
+    expect(postMessageSpy).not.toHaveBeenCalled();
   });
 
   it('turns pages via side-zone taps on touch devices when tap-to-turn is enabled', () => {

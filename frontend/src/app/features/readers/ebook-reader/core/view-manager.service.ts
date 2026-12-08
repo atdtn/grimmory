@@ -3,6 +3,7 @@ import {defer, from, Observable, of, throwError, timer} from 'rxjs';
 import {catchError, map, switchMap} from 'rxjs/operators';
 import {ReaderAnnotationService, Annotation} from '../features/annotations/annotation-renderer.service';
 import {ReaderEventService, ViewEvent, TextSelection} from './event.service';
+import {ReaderWordAlignmentService} from '../features/translation/word-alignment.service';
 import {PageInfo, ThemeInfo, PageDecorator} from '../shared/header-footer.util';
 import {EpubStreamingService, EpubBookInfo} from './epub-streaming.service';
 import {ReaderStateService} from '../state/reader-state.service';
@@ -107,6 +108,7 @@ interface StreamingBookFactoryWindow extends Window {
 export class ReaderViewManagerService {
   private readonly annotationService = inject(ReaderAnnotationService);
   private readonly eventService = inject(ReaderEventService);
+  private readonly wordAlignmentService = inject(ReaderWordAlignmentService);
   private readonly epubStreamingService = inject(EpubStreamingService);
   private readonly readerStateService = inject(ReaderStateService);
   private view: FoliateViewElement | null = null;
@@ -128,7 +130,9 @@ export class ReaderViewManagerService {
       getCFI: (index: number, range: Range) => this.view?.getCFI(index, range) ?? null,
       getContents: () => this.view?.renderer?.getContents() ?? null,
       isTapToTurnEnabled: () => this.readerStateService.state().tapToTurnPage,
-      isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled
+      isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled,
+      onWordTap: (doc: Document, x: number, y: number, index: number) =>
+        this.view ? this.wordAlignmentService.handleTap(doc, x, y, index, this.view) : false,
     });
   }
 

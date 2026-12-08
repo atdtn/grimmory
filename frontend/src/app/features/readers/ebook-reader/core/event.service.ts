@@ -82,6 +82,7 @@ interface ViewCallbacks {
   getContents: () => { index: number; doc: Document }[] | null;
   isTapToTurnEnabled?: () => boolean;
   isSelectionEnabled?: () => boolean;
+  onWordTap?: (doc: Document, x: number, y: number, index: number) => boolean;
 }
 
 @Service()
@@ -300,6 +301,10 @@ export class ReaderEventService {
       const viewportX = iframeRect.left + event.clientX;
       const viewportY = iframeRect.top + event.clientY;
 
+      if (this.handleWordTap(doc, event.clientX, event.clientY)) {
+        return;
+      }
+
       window.postMessage({
         type: 'iframe-click',
         clientX: viewportX,
@@ -447,6 +452,11 @@ export class ReaderEventService {
         const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
         if (!iframe) return;
 
+        if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
+          this.isTextSelectionInProgress = false;
+          return;
+        }
+
         const iframeRect = iframe.getBoundingClientRect();
         const viewportX = iframeRect.left + touch.clientX;
 
@@ -562,6 +572,16 @@ export class ReaderEventService {
     }
 
     return linkUrl;
+  }
+
+  private handleWordTap(doc: Document, x: number, y: number): boolean {
+    const onWordTap = this.viewCallbacks?.onWordTap;
+    if (!onWordTap) {
+      return false;
+    }
+    const contents = this.viewCallbacks?.getContents() ?? [];
+    const index = contents.find(content => content.doc === doc)?.index ?? 0;
+    return onWordTap(doc, x, y, index);
   }
 
   private handleIframeClickMessage(data: IframeClickMessage): void {

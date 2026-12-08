@@ -39,6 +39,22 @@ describe('paragraph-text.util', () => {
     expect(paragraph.text).toBe('First\nSecond');
   });
 
+  it('maps offsets inside inline elements back to their text nodes', () => {
+    doc.body.innerHTML = '<p>Hello <em>brave</em> world</p>';
+
+    const [paragraph] = extractParagraphs(doc);
+
+    expect(rangeForOffsets(paragraph, 6, 11)?.toString()).toBe('brave');
+  });
+
+  it('maps an offset range spanning several inline text nodes', () => {
+    doc.body.innerHTML = '<p>Hello <em>brave</em> world</p>';
+
+    const [paragraph] = extractParagraphs(doc);
+
+    expect(rangeForOffsets(paragraph, 0, 11)?.toString()).toBe('Hello brave');
+  });
+
   it('maps trimmed offsets back to text node ranges', () => {
     doc.body.innerHTML = '<p>  Hello world  </p>';
 

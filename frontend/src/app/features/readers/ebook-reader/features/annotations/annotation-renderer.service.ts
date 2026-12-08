@@ -75,6 +75,14 @@ export class ReaderAnnotationService {
     return this.annotationStyles.get(cfi);
   }
 
+  setTransientStyle(cfi: string, style: { color: string; style: AnnotationStyle }): void {
+    this.annotationStyles.set(cfi, style);
+  }
+
+  removeTransientStyle(cfi: string): void {
+    this.annotationStyles.delete(cfi);
+  }
+
   getOverlayerDrawFunction(style: AnnotationStyle): (rects: DOMRectList, options: { color?: string }) => SVGElement {
     const createSVGElement = (tag: string): SVGElement =>
       document.createElementNS('http://www.w3.org/2000/svg', tag);

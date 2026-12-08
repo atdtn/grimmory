@@ -37,6 +37,27 @@ describe('TranslationDomService', () => {
     expect(doc.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)!.textContent).toBe('Здравствуй');
   });
 
+  it('keeps the word alignment for later tap lookup', () => {
+    doc.body.innerHTML = '<p>Hello world</p>';
+    const [extraction] = extractParagraphs(doc);
+
+    service.setTranslation(extraction, 'Привет мир', {
+      sourceWords: [
+        {id: 0, start: 0, end: 5, text: 'Hello'},
+        {id: 1, start: 6, end: 11, text: 'world'},
+      ],
+      segments: [
+        {text: 'Привет ', sourceId: 0},
+        {text: 'мир', sourceId: 1},
+      ],
+    });
+
+    const translated = service.getParagraph(extraction.element);
+
+    expect(translated?.alignment?.sourceWords).toHaveLength(2);
+    expect(translated?.alignment?.sourceWords[1]).toEqual({id: 1, start: 6, end: 11, text: 'world'});
+  });
+
   it('hides translations without removing them', () => {
     doc.body.innerHTML = '<p>Hello</p>';
     const [extraction] = extractParagraphs(doc);

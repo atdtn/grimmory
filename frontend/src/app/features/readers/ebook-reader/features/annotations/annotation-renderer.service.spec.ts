@@ -50,6 +50,17 @@ describe('ReaderAnnotationService', () => {
     expect(service.getAllAnnotations()).toEqual([updatedAnnotation]);
   });
 
+  it('tracks transient styles without adding them to the persisted annotation list', () => {
+    service.setTransientStyle('epubcfi(/6/2!/4/2:0)', {color: '#38bdf8', style: 'highlight'});
+
+    expect(service.getAnnotationStyle('epubcfi(/6/2!/4/2:0)')).toEqual({color: '#38bdf8', style: 'highlight'});
+    expect(service.getAllAnnotations()).toEqual([]);
+
+    service.removeTransientStyle('epubcfi(/6/2!/4/2:0)');
+
+    expect(service.getAnnotationStyle('epubcfi(/6/2!/4/2:0)')).toBeUndefined();
+  });
+
   it('returns undefined and leaves caches untouched when addAnnotation has no view', async () => {
     const annotation: Annotation = {
       value: 'epubcfi(/6/4!/2/4:10)',

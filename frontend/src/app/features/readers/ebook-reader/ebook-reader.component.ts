@@ -41,6 +41,7 @@ import {TranslationPopoverComponent} from './features/translation/translation-po
 import {TranslationSelectionService} from './features/translation/translation-selection.service';
 import {TranslationSettingsService} from '../../settings/reader-preferences/translation-settings.service';
 import {ChapterTranslationService} from './features/translation/chapter-translation.service';
+import {ReaderWordAlignmentService} from './features/translation/word-alignment.service';
 import {bookMatchesTargetLanguage, isLikelyTargetLanguage} from './features/translation/language.util';
 
 interface PendingInitialChapterRestore {
@@ -107,6 +108,7 @@ export class EbookReaderComponent implements OnInit {
   private readonly translationSelection = inject(TranslationSelectionService);
   private readonly translationSettings = inject(TranslationSettingsService);
   private readonly chapterTranslation = inject(ChapterTranslationService);
+  private readonly wordAlignment = inject(ReaderWordAlignmentService);
   private readonly wakeLockService = inject(WakeLockService);
   private readonly messageService = inject(MessageService);
   private readonly pageTitle = inject(PageTitleService);
@@ -155,6 +157,7 @@ export class EbookReaderComponent implements OnInit {
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.wakeLockService.disable();
+      this.wordAlignment.clear();
       this.viewManager.destroy();
       this.annotationService.reset();
       this.progressService.endSession();
@@ -190,6 +193,9 @@ export class EbookReaderComponent implements OnInit {
 
     effect(() => {
       const enabled = this.stateService.state().translationEnabled;
+      if (!enabled) {
+        this.wordAlignment.clear();
+      }
       const doc = this.viewManager.getCurrentContents()[0]?.doc ?? null;
       this.chapterTranslation.setEnabled(doc, enabled);
     });
@@ -340,6 +346,7 @@ export class EbookReaderComponent implements OnInit {
             this.applyStyles();
             this.sidebarService.updateChapters();
             this.updateSectionFractions();
+            this.wordAlignment.clear();
             this.chapterTranslation.onSectionLoad(event.detail?.doc);
             break;
           case 'relocate':

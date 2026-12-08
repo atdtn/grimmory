@@ -1,0 +1,155 @@
+import {TestBed} from '@angular/core/testing';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import type {Mock} from 'vitest';
+
+import {ReaderAnnotationService} from '../annotations/annotation-renderer.service';
+import {TranslationAlignment} from './translation-api.service';
+import {TranslationDomService, TRANSLATION_WORD_ACTIVE_CLASS} from './translation-dom.service';
+import {extractParagraphs} from './paragraph-text.util';
+import {ReaderWordAlignmentService, TRANSLATION_WORD_HIGHLIGHT_COLOR, WordHighlightView} from './word-alignment.service';
+
+describe('ReaderWordAlignmentService', () => {
+  const alignment: TranslationAlignment = {
+    sourceWords: [
+      {id: 0, start: 0, end: 5, text: 'Hello'},
+      {id: 1, start: 6, end: 11, text: 'brave'},
+      {id: 2, start: 12, end: 17, text: 'world'},
+    ],
+    segments: [
+      {text: 'Привет ', sourceId: 0},
+      {text: 'храбрый', sourceId: 1},
+      {text: ' мир', sourceId: 2},
+    ],
+  };
+
+  let service: ReaderWordAlignmentService;
+  let dom: TranslationDomService;
+  let annotations: ReaderAnnotationService;
+  let doc: Document;
+  let view: {
+    getCFI: Mock<(index: number, range: Range) => string | null>;
+    addAnnotation: Mock<(annotation: { value: string }) => void>;
+    deleteAnnotation: Mock<(annotation: { value: string }) => void>;
+  };
+
+  function installCaretRangeAt(node: Node, offset: number): void {
+    const range = doc.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    Object.defineProperty(doc, 'caretRangeFromPoint', {
+      value: () => range,
+      configurable: true,
+    });
+  }
+
+  function translatedParagraph(paragraphAlignment: TranslationAlignment | null = alignment): HTMLElement {
+    doc.body.innerHTML = '<p>Hello brave world</p>';
+    const [extraction] = extractParagraphs(doc);
+    dom.setTranslation(extraction, 'Привет храбрый мир', paragraphAlignment);
+    return extraction.element;
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [ReaderWordAlignmentService, TranslationDomService, ReaderAnnotationService],
+    });
+    service = TestBed.inject(ReaderWordAlignmentService);
+    dom = TestBed.inject(TranslationDomService);
+    annotations = TestBed.inject(ReaderAnnotationService);
+    doc = document.implementation.createHTMLDocument('book');
+    view = {
+      getCFI: vi.fn<(index: number, range: Range) => string | null>(() => 'cfi-word'),
+      addAnnotation: vi.fn(),
+      deleteAnnotation: vi.fn(),
+    };
+  });
+
+  it('highlights the source word and the matching translated segment', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    installCaretRangeAt(textNode, 7);
+
+    expect(service.handleTap(doc, 10, 20, 3, view)).toBe(true);
+
+    expect(view.getCFI).toHaveBeenCalledTimes(1);
+    const [, range] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(range.toString()).toBe('brave');
+    expect(annotations.getAnnotationStyle('cfi-word')).toEqual({
+      color: TRANSLATION_WORD_HIGHLIGHT_COLOR,
+      style: 'highlight',
+    });
+    expect(view.addAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('maps a tap on a translated segment back to the source word', () => {
+    const paragraph = translatedParagraph();
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="2"]')!;
+    installCaretRangeAt(span.firstChild!, 2);
+
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(true);
+
+    const [, range] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(range.toString()).toBe('world');
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('clears the previous pair when the next tap misses every word', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    service.handleTap(doc, 10, 20, 0, view);
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+
+    doc.body.insertAdjacentHTML('beforeend', '<p>Plain paragraph</p>');
+    installCaretRangeAt(doc.querySelectorAll('p')[1].firstChild as Text, 2);
+
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(false);
+
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+    expect(annotations.getAnnotationStyle('cfi-word')).toBeUndefined();
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
+  });
+
+  it('ignores taps while translations are hidden and clears the previous pair', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    service.handleTap(doc, 10, 20, 0, view);
+    view.addAnnotation.mockClear();
+
+    dom.setVisible(doc, false);
+
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(false);
+    expect(view.addAnnotation).not.toHaveBeenCalled();
+    expect(view.deleteAnnotation).toHaveBeenCalledWith({value: 'cfi-word'});
+  });
+
+  it('treats a translated paragraph without alignment as a miss', () => {
+    const paragraph = translatedParagraph(null);
+    installCaretRangeAt(paragraph.firstChild as Text, 2);
+
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(false);
+    expect(view.addAnnotation).not.toHaveBeenCalled();
+  });
+
+  it('falls back to caretPositionFromPoint when caretRangeFromPoint is unavailable', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    Object.defineProperty(doc, 'caretPositionFromPoint', {
+      value: () => ({offsetNode: textNode, offset: 7}),
+      configurable: true,
+    });
+
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(true);
+    const [, range] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(range.toString()).toBe('brave');
+  });
+
+  it('returns false when the caret is unavailable or no view is supplied', () => {
+    translatedParagraph();
+
+    expect(service.handleTap(doc, 10, 20, 0, null as unknown as WordHighlightView)).toBe(false);
+    expect(service.handleTap(doc, 10, 20, 0, view)).toBe(false);
+    expect(view.addAnnotation).not.toHaveBeenCalled();
+  });
+});

@@ -10,7 +10,10 @@ export interface TranslatedParagraph {
   element: HTMLElement;
   sourceText: string;
   block: HTMLElement;
+  alignment: TranslationAlignment | null;
 }
+
+export const TRANSLATION_WORD_ACTIVE_CLASS = 'grimmory-translation-word-active';
 
 @Service()
 export class TranslationDomService {
@@ -52,6 +55,7 @@ export class TranslationDomService {
       element: extraction.element,
       sourceText: extraction.text,
       block: block as HTMLElement,
+      alignment,
     };
     this.registry.set(extraction.element, translated);
     return translated;
@@ -87,6 +91,11 @@ export class TranslationDomService {
 
       .${TRANSLATION_HIDDEN_CLASS} .${TRANSLATION_BLOCK_CLASS} {
         display: none !important;
+      }
+
+      .${TRANSLATION_WORD_ACTIVE_CLASS} {
+        background-color: color-mix(in srgb, currentColor 18%, transparent);
+        border-radius: 2px;
       }
     `;
     doc.head.appendChild(style);
