@@ -6,6 +6,7 @@ import org.booklore.model.dto.TranslationRequest;
 import org.booklore.model.dto.TranslationResponse;
 import org.booklore.model.entity.BookEntity;
 import org.booklore.model.entity.BookFileEntity;
+import org.booklore.model.entity.TranslationCacheEntity;
 import org.booklore.model.enums.BookFileType;
 import org.booklore.repository.BookFileRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,9 +23,13 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,11 +45,14 @@ class TranslationServiceTest {
     @Mock
     private BookFileRepository bookFileRepository;
 
+    @Mock
+    private TranslationCacheService cacheService;
+
     private TranslationService service;
 
     @BeforeEach
     void setUp() {
-        service = new TranslationService(settingsService, deepLClient, bookFileRepository);
+        service = new TranslationService(settingsService, deepLClient, bookFileRepository, cacheService);
     }
 
     private BookFileEntity epubFile(Long bookId) {
@@ -124,6 +132,53 @@ class TranslationServiceTest {
         assertEquals("translated-text-0", result.getItems().getFirst().getText());
         assertEquals(119, result.getItems().getLast().getIndex());
         verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("Should serve fully cached batches without calling DeepL")
+    void translate_whenFullyCached_shouldSkipDeepL() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        String hash = TranslationCacheService.hash("Hello");
+        TranslationCacheEntity cached = TranslationCacheEntity.builder()
+                .sourceHash(hash)
+                .translatedText("Привет")
+                .build();
+        when(cacheService.findCached(eq(10L), anyCollection(), eq("EN"), eq("RU"), eq(false)))
+                .thenReturn(java.util.Map.of(hash, cached));
+
+        TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
+
+        assertEquals("Привет", result.getItems().getFirst().getText());
+        assertEquals(true, result.getItems().getFirst().isCached());
+        verifyNoInteractions(deepLClient);
+    }
+
+    @Test
+    @DisplayName("Should translate duplicate texts once and reuse the result")
+    void translate_whenTextsDuplicate_shouldCallDeepLOnce() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        when(deepLClient.translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
+            List<String> chunk = invocation.getArgument(1);
+            DeepLResponse response = new DeepLResponse();
+            response.setTranslations(chunk.stream().map(text -> {
+                DeepLResponse.Translation translation = new DeepLResponse.Translation();
+                translation.setText("translated-" + text);
+                return translation;
+            }).toList());
+            return response;
+        });
+
+        TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello", "Hello")));
+
+        assertEquals(2, result.getItems().size());
+        assertEquals("translated-Hello", result.getItems().get(0).getText());
+        assertEquals("translated-Hello", result.getItems().get(1).getText());
+        verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean());
+        verify(cacheService, times(1)).save(eq(10L), anyString(), eq("EN"), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
     }
 
     private TranslationRequest request(List<String> texts) {
