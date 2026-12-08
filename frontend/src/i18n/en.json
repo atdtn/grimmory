@@ -3851,7 +3851,8 @@
       "addNote": "Add Note",
       "goToLink": "Go to Link",
       "removeLink": "Remove Link",
-      "deleteAnnotation": "Delete Annotation"
+      "deleteAnnotation": "Delete Annotation",
+      "translate": "Translate"
     },
     "shortcutsHelp": {
       "title": "Keyboard Shortcuts",
@@ -3906,6 +3907,12 @@
       "noteAnnotationUpdatedDetail": "Your note was saved successfully.",
       "noteAnnotationUpdateFailedSummary": "Unable to Update Note",
       "noteAnnotationUpdateFailedDetail": "Something went wrong while updating the note. Please try again."
+    },
+    "translation": {
+      "title": "Translation",
+      "loading": "Translating…",
+      "close": "Close",
+      "errorHint": "Check your DeepL key in Settings → Reader preferences → Translation."
     }
   },
   "readerPdf": {

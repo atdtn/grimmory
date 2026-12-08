@@ -3942,7 +3942,8 @@
       "addNote": "Notiz hinzufügen",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Markierung löschen"
+      "deleteAnnotation": "Markierung löschen",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Tastenkürzel",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Ihre Notiz wurde erfolgreich gespeichert.",
       "noteAnnotationUpdateFailedSummary": "Notiz konnte nicht aktualisiert werden",
       "noteAnnotationUpdateFailedDetail": "Beim Aktualisieren der Notiz ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

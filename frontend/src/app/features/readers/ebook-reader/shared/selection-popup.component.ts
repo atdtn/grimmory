@@ -1,11 +1,11 @@
-import {Component, HostListener, Input, output} from '@angular/core';
+import {Component, HostListener, Input, input, output} from '@angular/core';
 import {TranslocoDirective} from '@jsverse/transloco';
 import {ReaderIconComponent} from './icon.component';
 
 export type AnnotationStyle = 'highlight' | 'underline' | 'strikethrough' | 'squiggly';
 
 export interface TextSelectionAction {
-  type: 'select' | 'annotate' | 'delete' | 'dismiss' | 'preview' | 'search' | 'note' | 'go-to-link';
+  type: 'select' | 'annotate' | 'delete' | 'dismiss' | 'preview' | 'search' | 'note' | 'go-to-link' | 'translate';
   color?: string;
   style?: AnnotationStyle;
   annotationId?: number;
@@ -37,6 +37,7 @@ export class TextSelectionPopupComponent {
   @Input() overlappingAnnotationId: number | null = null;
   @Input() selectedText = '';
   @Input() linkUrl?: string;
+  readonly translationAvailable = input(false);
   readonly action = output<TextSelectionAction>();
 
   showAnnotationOptions = false;
@@ -120,6 +121,10 @@ export class TextSelectionPopupComponent {
     this.action.emit({type: 'search', searchText: this.selectedText});
     this.showAnnotationOptions = false;
     this.hasPreview = false;
+  }
+
+  onTranslate(): void {
+    this.action.emit({type: 'translate', searchText: this.selectedText});
   }
 
   onGoToLink(): void {

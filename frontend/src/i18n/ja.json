@@ -3942,7 +3942,8 @@
       "addNote": "メモを追加",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "注釈を削除"
+      "deleteAnnotation": "注釈を削除",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "キーボードショートカット",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "メモが正常に保存されました。",
       "noteAnnotationUpdateFailedSummary": "メモを更新できません",
       "noteAnnotationUpdateFailedDetail": "メモの更新中にエラーが発生しました。もう一度お試しください。"
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

@@ -3942,7 +3942,8 @@
       "addNote": "",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": ""
+      "deleteAnnotation": "",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "",
       "noteAnnotationUpdateFailedSummary": "",
       "noteAnnotationUpdateFailedDetail": ""
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

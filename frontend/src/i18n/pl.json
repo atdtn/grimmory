@@ -3942,7 +3942,8 @@
       "addNote": "Dodaj notatkę",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Usuń adnotację"
+      "deleteAnnotation": "Usuń adnotację",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Skróty klawiaturowe",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Twoja notatka została pomyślnie zapisana.",
       "noteAnnotationUpdateFailedSummary": "Nie udało się zaktualizować notatki",
       "noteAnnotationUpdateFailedDetail": "Wystąpił problem podczas aktualizacji notatki. Spróbuj ponownie."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

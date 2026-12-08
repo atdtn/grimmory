@@ -3942,7 +3942,8 @@
       "addNote": "Ajouter une note",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Supprimer l'annotation"
+      "deleteAnnotation": "Supprimer l'annotation",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Raccourcis clavier",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Votre note a été enregistrée avec succès.",
       "noteAnnotationUpdateFailedSummary": "Impossible de mettre à jour la note",
       "noteAnnotationUpdateFailedDetail": "Un problème est survenu lors de la mise à jour de la note. Veuillez réessayer."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

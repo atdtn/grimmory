@@ -34,6 +34,7 @@ export type ReaderIconName =
   | 'long-strip'
   | 'direction-ltr'
   | 'direction-rtl'
+  | 'language'
   | 'magnifier'
   | 'link'
   | 'sidebar'
@@ -128,6 +129,11 @@ const ICONS: Record<ReaderIconName, IconPath[]> = {
   'search': [
     {d: 'M11 11m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0', type: 'path'},
     {d: 'M21 21l-4.35-4.35'}
+  ],
+  'language': [
+    {d: 'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0', type: 'path'},
+    {d: 'M3 12h18'},
+    {d: 'M12 3c2.6 2.4 4 5.6 4 9s-1.4 6.6-4 9c-2.6-2.4-4-5.6-4-9s1.4-6.6 4-9z'}
   ],
   'note': [
     {d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'},

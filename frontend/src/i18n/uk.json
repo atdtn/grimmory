@@ -3942,7 +3942,8 @@
       "addNote": "Додати нотатку",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Видалити анотацію"
+      "deleteAnnotation": "Видалити анотацію",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Гарячі клавіші",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Вашу нотатку успішно збережено.",
       "noteAnnotationUpdateFailedSummary": "Не вдалося оновити нотатку",
       "noteAnnotationUpdateFailedDetail": "Під час оновлення нотатки сталася помилка. Спробуйте ще раз."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

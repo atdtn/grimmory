@@ -37,6 +37,9 @@ import {WakeLockService} from '../../../shared/service/wake-lock.service';
 import {ViewEvent} from './core/view-manager.service';
 import {PageTitleService} from '../../../shared/service/page-title.service';
 import {isTouchScreen, setupReaderEdges} from '../shared/reader-edges.util';
+import {TranslationPopoverComponent} from './features/translation/translation-popover.component';
+import {TranslationSelectionService} from './features/translation/translation-selection.service';
+import {TranslationSettingsService} from '../../settings/reader-preferences/translation-settings.service';
 
 interface PendingInitialChapterRestore {
   href: string;
@@ -58,6 +61,7 @@ interface PendingInitialChapterRestore {
     TextSelectionPopupComponent,
     ReaderNoteDialogComponent,
     EbookShortcutsHelpComponent,
+    TranslationPopoverComponent,
     TranslocoPipe
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -74,7 +78,8 @@ interface PendingInitialChapterRestore {
     ReaderSidebarService,
     ReaderLeftSidebarService,
     ReaderHeaderService,
-    ReaderNoteService
+    ReaderNoteService,
+    TranslationSelectionService
   ],
   templateUrl: './ebook-reader.component.html',
   styleUrls: ['./ebook-reader.component.scss'],
@@ -96,6 +101,9 @@ export class EbookReaderComponent implements OnInit {
   private readonly selectionService = inject(ReaderSelectionService);
   private readonly headerService = inject(ReaderHeaderService);
   private readonly noteService = inject(ReaderNoteService);
+  private readonly translationSelection = inject(TranslationSelectionService);
+  private readonly translationSettings = inject(TranslationSettingsService);
+  protected readonly translationConfigured = signal(false);
   private readonly wakeLockService = inject(WakeLockService);
   private readonly messageService = inject(MessageService);
   private readonly pageTitle = inject(PageTitleService);
@@ -106,6 +114,7 @@ export class EbookReaderComponent implements OnInit {
   public stateService = inject(ReaderStateService);
 
   protected bookId!: number;
+  protected bookFileId!: number;
   protected altBookType?: string;
 
   private hasLoadedOnce = false;
@@ -246,8 +255,10 @@ export class EbookReaderComponent implements OnInit {
         ]);
       }),
       switchMap(([, , {book, bookType, bookFileId}]) => {
+        this.bookFileId = bookFileId!;
         this.progressService.initialize(this.bookId, bookType, bookFileId);
         this.selectionService.initialize(this.bookId);
+        this.loadTranslationSettings();
         this.headerService.initialize(this.bookId, book.metadata?.title || '');
 
         const useStreaming = this.route.snapshot.queryParamMap.get('streaming') === 'true';
@@ -626,6 +637,19 @@ export class EbookReaderComponent implements OnInit {
   }
 
   handleSelectionAction(action: TextSelectionAction): void {
+    if (action.type === 'translate') {
+      const selection = this.selectionState();
+      this.selectionService.handleAction({type: 'dismiss'});
+      this.translationSelection.translate(
+        this.bookId,
+        this.bookFileId,
+        selection.selectedText,
+        selection.position,
+        selection.showBelow
+      );
+      return;
+    }
+
     if (action.type === 'note') {
       this.noteService.openNewNoteDialog();
     } else if (action.type === 'go-to-link') {
@@ -642,6 +666,15 @@ export class EbookReaderComponent implements OnInit {
     } else {
       this.selectionService.handleAction(action);
     }
+  }
+
+  private loadTranslationSettings(): void {
+    this.translationSettings.getSettings().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: settings => this.translationConfigured.set(settings.configured ?? false),
+      error: () => this.translationConfigured.set(false)
+    });
   }
 
   onNoteSave(result: NoteDialogResult): void {

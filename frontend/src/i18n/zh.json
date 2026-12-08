@@ -3942,7 +3942,8 @@
       "addNote": "添加笔记",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "删除标注"
+      "deleteAnnotation": "删除标注",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "键盘快捷键",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "您的笔记已成功保存。",
       "noteAnnotationUpdateFailedSummary": "无法更新笔记",
       "noteAnnotationUpdateFailedDetail": "更新笔记时出错，请重试。"
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

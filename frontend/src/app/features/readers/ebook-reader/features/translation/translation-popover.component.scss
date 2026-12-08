@@ -1,0 +1,127 @@
+@use '../../../shared/styles/reader-chrome' as *;
+
+.translation-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  background: transparent;
+}
+
+@media (pointer: coarse) {
+  .translation-backdrop {
+    pointer-events: none;
+  }
+}
+
+.translation-popover {
+  @include surface;
+
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(22rem, calc(100vw - 24px));
+  max-height: 40vh;
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 30%), 0 0 1px rgb(0 0 0 / 20%);
+  overflow-y: auto;
+  z-index: 99999;
+  transform: translateX(-50%);
+  animation: translation-fade-in 0.15s ease-out;
+
+  @media (width <= 768px) {
+    width: calc(100vw - 24px);
+  }
+
+  &.show-below {
+    animation: translation-fade-in-below 0.15s ease-out;
+  }
+}
+
+.translation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.translation-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--p-text-color);
+  opacity: 0.8;
+}
+
+.close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--p-text-color);
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--p-text-color) 10%, transparent);
+  }
+}
+
+.translation-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--p-text-color);
+  white-space: pre-wrap;
+}
+
+.translation-loading {
+  font-size: 0.9rem;
+  color: var(--p-text-muted-color);
+}
+
+.translation-error {
+  .error-message {
+    margin: 0 0 4px;
+    font-size: 0.9rem;
+    color: var(--p-error-color, #f87171);
+    white-space: pre-wrap;
+  }
+
+  .error-hint {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--p-text-muted-color);
+  }
+}
+
+@keyframes translation-fade-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+@keyframes translation-fade-in-below {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}

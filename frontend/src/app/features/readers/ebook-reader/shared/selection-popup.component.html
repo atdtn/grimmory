@@ -20,6 +20,13 @@
 
     <div class="divider"></div>
 
+    @if (translationAvailable()) {
+      <button type="button" class="action-btn" (click)="onTranslate()" [title]="t('translate')">
+        <app-reader-icon name="language" [size]="16" />
+      </button>
+      <div class="divider"></div>
+    }
+
     <button type="button" class="action-btn" (click)="onSearch()" [title]="t('searchInBook')">
       <app-reader-icon name="search" [size]="16" />
     </button>

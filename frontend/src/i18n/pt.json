@@ -3942,7 +3942,8 @@
       "addNote": "Adicionar Nota",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Excluir Anotação"
+      "deleteAnnotation": "Excluir Anotação",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Atalhos de Teclado",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Sua nota foi salva com sucesso.",
       "noteAnnotationUpdateFailedSummary": "Não Foi Possível Atualizar Nota",
       "noteAnnotationUpdateFailedDetail": "Algo deu errado ao atualizar a nota. Tente novamente."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

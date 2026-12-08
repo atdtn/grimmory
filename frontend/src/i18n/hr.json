@@ -3942,7 +3942,8 @@
       "addNote": "Dodaj bilješku",
       "goToLink": "Idi na poveznicu",
       "removeLink": "Ukloni poveznicu",
-      "deleteAnnotation": "Obriši oznaku"
+      "deleteAnnotation": "Obriši oznaku",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Tipkovnički prečaci",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Vaša bilješka je uspješno spremljena.",
       "noteAnnotationUpdateFailedSummary": "Nije moguće ažurirati bilješku",
       "noteAnnotationUpdateFailedDetail": "Došlo je do pogreške prilikom ažuriranja bilješke. Pokušajte ponovo."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

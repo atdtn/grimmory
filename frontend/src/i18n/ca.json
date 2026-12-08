@@ -3942,7 +3942,8 @@
       "addNote": "Afegeix una nota",
       "goToLink": "Vés a l'enllaç",
       "removeLink": "Treu l'enllaç",
-      "deleteAnnotation": "Elimina l'anotació"
+      "deleteAnnotation": "Elimina l'anotació",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Dreceres de teclat",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "S'ha desat la nota correctament.",
       "noteAnnotationUpdateFailedSummary": "No s'ha pogut actualitzar la nota",
       "noteAnnotationUpdateFailedDetail": "Alguna cosa ha anat malament en actualitzar la nota. Torna-ho a provar."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

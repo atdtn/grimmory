@@ -3942,7 +3942,8 @@
       "addNote": "Dodaj opombo",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Izbriši anotacijo"
+      "deleteAnnotation": "Izbriši anotacijo",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Bližnjice na tipkovnici",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Tvoja opomba je bila uspešno shranjena.",
       "noteAnnotationUpdateFailedSummary": "Opombe ni mogoče posodobiti",
       "noteAnnotationUpdateFailedDetail": "Prišlo je do napake pri posodabljanju opombe. Poskusi znova."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

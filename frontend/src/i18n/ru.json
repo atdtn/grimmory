@@ -3955,7 +3955,8 @@
       "addNote": "Добавить заметку",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Удалить аннотацию"
+      "deleteAnnotation": "Удалить аннотацию",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Горячие клавиши",
@@ -4010,6 +4011,12 @@
       "noteAnnotationUpdatedDetail": "Ваша заметка была успешно сохранена.",
       "noteAnnotationUpdateFailedSummary": "Не удалось обновить заметку",
       "noteAnnotationUpdateFailedDetail": "Произошла ошибка при обновлении заметки. Пожалуйста, попробуйте снова."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {

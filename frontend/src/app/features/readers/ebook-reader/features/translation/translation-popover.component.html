@@ -1,0 +1,32 @@
+<ng-container *transloco="let t; prefix: 'readerEbook.translation'">
+  @if (state.visible) {
+    <div class="translation-backdrop" role="button" tabindex="0"
+         (click)="dismiss()" (keydown.enter)="dismiss()"></div>
+    <div class="translation-popover"
+         [class.show-below]="state.showBelow"
+         [style.left.px]="state.position.x"
+         [style.top.px]="state.position.y"
+         aria-live="polite">
+      <div class="translation-header">
+        <span class="translation-title">
+          <app-reader-icon name="language" [size]="14" />
+          {{ t('title') }}
+        </span>
+        <button type="button" class="close-btn" (click)="dismiss()" [title]="t('close')">
+          <app-reader-icon name="close" [size]="14" />
+        </button>
+      </div>
+
+      @if (state.loading) {
+        <div class="translation-loading">{{ t('loading') }}</div>
+      } @else if (state.error) {
+        <div class="translation-error">
+          <p class="error-message">{{ state.error }}</p>
+          <p class="error-hint">{{ t('errorHint') }}</p>
+        </div>
+      } @else {
+        <p class="translation-text">{{ state.text }}</p>
+      }
+    </div>
+  }
+</ng-container>

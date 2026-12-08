@@ -3942,7 +3942,8 @@
       "addNote": "Lägg till anteckning",
       "goToLink": "",
       "removeLink": "",
-      "deleteAnnotation": "Radera annotering"
+      "deleteAnnotation": "Radera annotering",
+      "translate": ""
     },
     "shortcutsHelp": {
       "title": "Tangentbordsgenvägar",
@@ -3997,6 +3998,12 @@
       "noteAnnotationUpdatedDetail": "Din anteckning har sparats.",
       "noteAnnotationUpdateFailedSummary": "Kunde inte uppdatera anteckning",
       "noteAnnotationUpdateFailedDetail": "Något gick fel vid uppdatering av anteckningen. Försök igen."
+    },
+    "translation": {
+      "title": "",
+      "loading": "",
+      "close": "",
+      "errorHint": ""
     }
   },
   "readerPdf": {
