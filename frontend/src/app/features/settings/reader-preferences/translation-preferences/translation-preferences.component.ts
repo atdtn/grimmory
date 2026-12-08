@@ -23,17 +23,14 @@ export class TranslationPreferencesComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly deeplApiKey = signal('');
+  readonly configured = signal(false);
   readonly showApiKey = signal(false);
-  private savedApiKey = '';
 
   constructor() {
     this.translationSettingsService.getSettings().pipe(
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
-      next: settings => {
-        this.deeplApiKey.set(settings.deeplApiKey ?? '');
-        this.savedApiKey = this.deeplApiKey();
-      },
+      next: settings => this.configured.set(settings.configured ?? false),
       error: () => {
         this.messageService.add({
           severity: 'error',
@@ -48,17 +45,24 @@ export class TranslationPreferencesComponent {
     this.showApiKey.update(visible => !visible);
   }
 
+  placeholder(): string {
+    return this.configured()
+      ? this.t.translate('settingsReader.translation.replacePlaceholder')
+      : this.t.translate('settingsReader.translation.deeplApiKeyPlaceholder');
+  }
+
   saveApiKey(): void {
-    if (this.deeplApiKey() === this.savedApiKey) {
+    const apiKey = this.deeplApiKey().trim();
+    if (!apiKey) {
       return;
     }
 
-    this.translationSettingsService.updateSettings({deeplApiKey: this.deeplApiKey()}).pipe(
+    this.translationSettingsService.updateSettings({deeplApiKey: apiKey}).pipe(
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
       next: settings => {
-        this.deeplApiKey.set(settings.deeplApiKey ?? '');
-        this.savedApiKey = this.deeplApiKey();
+        this.configured.set(settings.configured ?? false);
+        this.deeplApiKey.set('');
         this.messageService.add({
           severity: 'success',
           summary: this.t.translate('settingsReader.translation.saved'),
@@ -66,7 +70,6 @@ export class TranslationPreferencesComponent {
         });
       },
       error: () => {
-        this.deeplApiKey.set(this.savedApiKey);
         this.messageService.add({
           severity: 'error',
           summary: this.t.translate('settingsReader.translation.saveFailed'),
@@ -76,9 +79,26 @@ export class TranslationPreferencesComponent {
     });
   }
 
-  copyApiKey(): void {
-    const key = this.deeplApiKey();
-    if (!key) return;
-    navigator.clipboard?.writeText(key);
+  clearApiKey(): void {
+    this.translationSettingsService.updateSettings({deeplApiKey: ''}).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: settings => {
+        this.configured.set(settings.configured ?? false);
+        this.deeplApiKey.set('');
+        this.messageService.add({
+          severity: 'success',
+          summary: this.t.translate('settingsReader.translation.cleared'),
+          detail: this.t.translate('settingsReader.translation.clearedDetail')
+        });
+      },
+      error: () => {
+        this.messageService.add({
+          severity: 'error',
+          summary: this.t.translate('settingsReader.translation.saveFailed'),
+          detail: this.t.translate('settingsReader.translation.saveFailedDetail')
+        });
+      }
+    });
   }
 }

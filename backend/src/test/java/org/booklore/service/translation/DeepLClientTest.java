@@ -1,6 +1,7 @@
 package org.booklore.service.translation;
 
-import org.booklore.model.dto.TranslationResponse;
+import org.booklore.exception.APIException;
+import org.booklore.model.dto.DeepLResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,13 +9,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
-import org.booklore.exception.APIException;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -48,16 +48,34 @@ class DeepLClientTest {
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(header(HttpHeaders.AUTHORIZATION, "DeepL-Auth-Key abc:fx"))
                 .andExpect(content().json("""
-                        {"text": ["Hello"], "target_lang": "RU"}
+                        {"text": ["Hello"], "source_lang": "EN", "target_lang": "RU"}
                         """))
                 .andRespond(withSuccess("""
                         {"translations": [{"detected_source_language": "EN", "text": "Привет"}]}
                         """, MediaType.APPLICATION_JSON));
 
-        TranslationResponse response = client.translate("abc:fx", List.of("Hello"), "RU");
+        DeepLResponse response = client.translate("abc:fx", List.of("Hello"), "EN", "RU", false);
 
-        assertEquals(List.of("Привет"), response.getTranslations());
-        assertEquals("EN", response.getDetectedSourceLang());
+        assertEquals(1, response.getTranslations().size());
+        assertEquals("Привет", response.getTranslations().getFirst().getText());
+        assertEquals("EN", response.getTranslations().getFirst().getDetectedSourceLanguage());
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Should request XML tag handling when alignment is requested")
+    void translate_whenAligned_shouldEnableXmlTagHandling() {
+        server.expect(requestTo("https://api.deepl.com/v2/translate"))
+                .andExpect(content().json("""
+                        {"text": ["<x id=\\"0\\">Hello</x>"], "source_lang": "EN", "target_lang": "RU",
+                         "tag_handling": "xml", "tag_handling_version": "v2"}
+                        """))
+                .andRespond(withSuccess("""
+                        {"translations": [{"detected_source_language": "EN", "text": "<x id=\\"0\\">Привет</x>"}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.translate("pro-key", List.of("<x id=\"0\">Hello</x>"), "EN", "RU", true);
+
         server.verify();
     }
 
@@ -69,7 +87,7 @@ class DeepLClientTest {
                         .body("Quota exceeded"));
 
         APIException thrown = assertThrows(APIException.class,
-                () -> client.translate("abc:fx", List.of("Hello"), "RU"));
+                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false));
 
         assertEquals(400, thrown.getStatus().value());
         assertTrue(thrown.getMessage().contains("quota"));

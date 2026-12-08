@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.booklore.model.dto.TranslationSettings;
+import org.booklore.model.dto.UpdateTranslationSettingsRequest;
 import org.booklore.service.translation.TranslationSettingsService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,7 +33,7 @@ public class TranslationSettingsController {
     @Operation(summary = "Update translation settings", description = "Update the current user's translation settings.")
     @ApiResponse(responseCode = "200", description = "Settings updated successfully")
     @PutMapping
-    public ResponseEntity<TranslationSettings> updateSettings(@RequestBody @Valid TranslationSettings settings) {
+    public ResponseEntity<TranslationSettings> updateSettings(@RequestBody @Valid UpdateTranslationSettingsRequest settings) {
         return ResponseEntity.ok(translationSettingsService.updateCurrentUserSettings(settings));
     }
 }

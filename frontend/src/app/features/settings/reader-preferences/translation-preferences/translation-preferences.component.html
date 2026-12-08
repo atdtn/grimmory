@@ -16,25 +16,29 @@
               name="deeplApiKey"
               [attr.aria-label]="t('translation.deeplApiKey')"
               class="token-input"
-              [placeholder]="t('translation.deeplApiKeyPlaceholder')"
+              [placeholder]="placeholder()"
               (blur)="saveApiKey()"
             />
-            <p-button
-              icon="pi pi-copy"
-              [outlined]="true"
-              severity="info"
-              size="small"
-              (onClick)="copyApiKey()"
-              [disabled]="!deeplApiKey()" />
             <p-button
               [icon]="showApiKey() ? 'pi pi-eye-slash' : 'pi pi-eye'"
               [outlined]="true"
               severity="info"
               size="small"
               (onClick)="toggleShowApiKey()" />
+            @if (configured()) {
+              <p-button
+                [label]="t('translation.clear')"
+                [outlined]="true"
+                severity="danger"
+                size="small"
+                (onClick)="clearApiKey()" />
+            }
           </div>
         </div>
         <p class="setting-description" [innerHTML]="t('translation.deeplApiKeyDesc')"></p>
+        @if (configured()) {
+          <p class="setting-status"><i class="pi pi-check-circle"></i> {{ t('translation.configured') }}</p>
+        }
       </div>
     </div>
   </div>

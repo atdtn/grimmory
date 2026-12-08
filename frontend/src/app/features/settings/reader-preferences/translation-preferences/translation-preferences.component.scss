@@ -50,6 +50,15 @@
     line-height: 1.5;
     margin: 0;
   }
+
+  .setting-status {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0.35rem 0 0;
+    color: var(--p-green-400, #4ade80);
+    font-size: settings.$settings-section-description-size;
+  }
 }
 
 .token-input-group {

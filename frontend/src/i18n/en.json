@@ -304,7 +304,12 @@
       "savedDetail": "Your DeepL API key was updated.",
       "saveFailed": "Could not save settings",
       "saveFailedDetail": "Check the key and try again.",
-      "loadError": "Could not load translation settings."
+      "loadError": "Could not load translation settings.",
+      "replacePlaceholder": "Configured — enter a new key to replace",
+      "configured": "A DeepL key is configured.",
+      "clear": "Clear",
+      "cleared": "DeepL key removed",
+      "clearedDetail": "Translation is disabled until a new key is added."
     },
     "pdf": {
       "sectionTitle": "PDF Reader: Default Settings",
@@ -3417,7 +3422,7 @@
       "comicTeam": "Comic Team",
       "comicLocation": "Comic Location",
       "comicCreator": "Comic Creator",
-      "lubimyczytacRating": "Lubimyczyta\u0107 Rating",
+      "lubimyczytacRating": "Lubimyczytać Rating",
       "litresRating": "LitRes Rating",
       "litresReviewCount": "LitRes Rating Count",
       "fantasyWorldsRating": "Fantasy Worlds Rating",

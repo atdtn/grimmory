@@ -4,7 +4,11 @@ import {Observable} from 'rxjs';
 import {API_CONFIG} from '../../../core/config/api-config';
 
 export interface TranslationSettings {
-  deeplApiKey?: string;
+  configured?: boolean;
+}
+
+export interface UpdateTranslationSettingsRequest {
+  deeplApiKey: string;
 }
 
 @Service()
@@ -16,7 +20,7 @@ export class TranslationSettingsService {
     return this.http.get<TranslationSettings>(this.baseUrl);
   }
 
-  updateSettings(settings: TranslationSettings): Observable<TranslationSettings> {
+  updateSettings(settings: UpdateTranslationSettingsRequest): Observable<TranslationSettings> {
     return this.http.put<TranslationSettings>(this.baseUrl, settings);
   }
 }

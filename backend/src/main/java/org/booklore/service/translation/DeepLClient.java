@@ -3,7 +3,7 @@ package org.booklore.service.translation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.booklore.exception.ApiError;
-import org.booklore.model.dto.TranslationResponse;
+import org.booklore.model.dto.DeepLResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -28,31 +28,31 @@ public class DeepLClient {
         return apiKey.endsWith(":fx") ? FREE_BASE_URL : PRO_BASE_URL;
     }
 
-    public TranslationResponse translate(String apiKey, List<String> texts, String targetLang) {
+    public DeepLResponse translate(String apiKey, List<String> texts, String sourceLang, String targetLang, boolean aligned) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("text", texts);
+        if (sourceLang != null && !sourceLang.isBlank()) {
+            body.put("source_lang", sourceLang);
+        }
         body.put("target_lang", targetLang);
+        if (aligned) {
+            body.put("tag_handling", "xml");
+            body.put("tag_handling_version", "v2");
+        }
 
         try {
-            TranslationResponse.DeepLResponse response = restClient.post()
+            DeepLResponse response = restClient.post()
                     .uri(resolveBaseUrl(apiKey) + "/v2/translate")
                     .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                     .header(HttpHeaders.AUTHORIZATION, "DeepL-Auth-Key " + apiKey)
                     .body(body)
                     .retrieve()
-                    .body(TranslationResponse.DeepLResponse.class);
+                    .body(DeepLResponse.class);
 
-            TranslationResponse mapped = new TranslationResponse();
-            if (response != null && response.getTranslations() != null) {
-                mapped.setTranslations(response.getTranslations().stream()
-                        .map(TranslationResponse.DeepLTranslation::getText)
-                        .toList());
-                mapped.setDetectedSourceLang(response.getTranslations().stream()
-                        .findFirst()
-                        .map(TranslationResponse.DeepLTranslation::getDetectedSourceLanguage)
-                        .orElse(null));
+            if (response == null || response.getTranslations() == null) {
+                throw ApiError.INTERNAL_SERVER_ERROR.createException("DeepL returned an empty translation response.");
             }
-            return mapped;
+            return response;
         } catch (RestClientResponseException e) {
             throw mapFailure(e);
         }
@@ -60,7 +60,7 @@ public class DeepLClient {
 
     private RuntimeException mapFailure(RestClientResponseException e) {
         int status = e.getStatusCode().value();
-        log.warn("DeepL request failed with status {}: {}", status, e.getResponseBodyAsString());
+        log.warn("DeepL request failed with status {}", status);
 
         if (status == 456) {
             return ApiError.GENERIC_BAD_REQUEST.createException("DeepL monthly translation quota is exhausted.");

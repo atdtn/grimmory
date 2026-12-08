@@ -27,7 +27,7 @@ describe('TranslationSettingsService', () => {
     TestBed.resetTestingModule();
   });
 
-  it('loads the saved DeepL API key', () => {
+  it('loads only the configured flag, never the key', () => {
     let responseBody: unknown;
 
     service.getSettings().subscribe(response => {
@@ -37,12 +37,12 @@ describe('TranslationSettingsService', () => {
     const request = httpTestingController.expectOne(req =>
       req.method === 'GET' && req.url.endsWith('/api/v1/translation-settings')
     );
-    request.flush({deeplApiKey: 'deepl-key'});
+    request.flush({configured: true});
 
-    expect(responseBody).toEqual({deeplApiKey: 'deepl-key'});
+    expect(responseBody).toEqual({configured: true});
   });
 
-  it('persists the DeepL API key', () => {
+  it('sends the new key as a write-only request', () => {
     const payload = {deeplApiKey: 'next-key'};
 
     service.updateSettings(payload).subscribe();
@@ -51,6 +51,6 @@ describe('TranslationSettingsService', () => {
       req.method === 'PUT' && req.url.endsWith('/api/v1/translation-settings')
     );
     expect(request.request.body).toEqual(payload);
-    request.flush(payload);
+    request.flush({configured: true});
   });
 });

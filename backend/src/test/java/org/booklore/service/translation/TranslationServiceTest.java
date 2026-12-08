@@ -1,8 +1,13 @@
 package org.booklore.service.translation;
 
 import org.booklore.exception.APIException;
+import org.booklore.model.dto.DeepLResponse;
+import org.booklore.model.dto.TranslationRequest;
 import org.booklore.model.dto.TranslationResponse;
-import org.booklore.model.dto.TranslationSettings;
+import org.booklore.model.entity.BookEntity;
+import org.booklore.model.entity.BookFileEntity;
+import org.booklore.model.enums.BookFileType;
+import org.booklore.repository.BookFileRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,17 +15,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class TranslationServiceTest {
@@ -31,58 +37,98 @@ class TranslationServiceTest {
     @Mock
     private DeepLClient deepLClient;
 
+    @Mock
+    private BookFileRepository bookFileRepository;
+
     private TranslationService service;
 
     @BeforeEach
     void setUp() {
-        service = new TranslationService(settingsService, deepLClient);
+        service = new TranslationService(settingsService, deepLClient, bookFileRepository);
+    }
+
+    private BookFileEntity epubFile(Long bookId) {
+        BookEntity book = new BookEntity();
+        book.setId(bookId);
+        return BookFileEntity.builder()
+                .id(10L)
+                .book(book)
+                .isBookFormat(true)
+                .bookType(BookFileType.EPUB)
+                .build();
     }
 
     @Test
     @DisplayName("Should reject translation when no DeepL key is configured")
     void translate_whenKeyMissing_shouldReject() {
-        TranslationSettings settings = new TranslationSettings();
-        settings.setDeeplApiKey(null);
-        when(settingsService.getCurrentUserSettings()).thenReturn(settings);
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser())
+                .thenThrow(new APIException("DeepL API key is not configured.", org.springframework.http.HttpStatus.BAD_REQUEST));
 
         APIException thrown = assertThrows(APIException.class,
-                () -> service.translateTexts(List.of("Hello"), "RU"));
+                () -> service.translate(1L, 10L, request(List.of("Hello"))));
 
         assertEquals(400, thrown.getStatus().value());
     }
 
     @Test
-    @DisplayName("Should reject an empty text list")
-    void translate_whenTextsEmpty_shouldReject() {
-        TranslationSettings settings = new TranslationSettings();
-        settings.setDeeplApiKey("key");
-        when(settingsService.getCurrentUserSettings()).thenReturn(settings);
+    @DisplayName("Should reject a file that does not belong to the requested book")
+    void translate_whenFileBelongsToAnotherBook_shouldReject() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(2L)));
 
-        assertThrows(APIException.class, () -> service.translateTexts(List.of(), "RU"));
+        assertThrows(APIException.class, () -> service.translate(1L, 10L, request(List.of("Hello"))));
     }
 
     @Test
-    @DisplayName("Should batch requests by 50 texts and keep order")
+    @DisplayName("Should reject a non-EPUB file")
+    void translate_whenFileIsNotEpub_shouldReject() {
+        BookFileEntity file = epubFile(1L);
+        file.setBookType(BookFileType.PDF);
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(file));
+
+        assertThrows(APIException.class, () -> service.translate(1L, 10L, request(List.of("Hello"))));
+    }
+
+    @Test
+    @DisplayName("Should reject an empty text list")
+    void translate_whenTextsEmpty_shouldReject() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        assertThrows(APIException.class, () -> service.translate(1L, 10L, request(List.of())));
+    }
+
+    @Test
+    @DisplayName("Should batch requests by 50 texts and keep indexes")
     void translate_shouldBatchByFifty() {
-        TranslationSettings settings = new TranslationSettings();
-        settings.setDeeplApiKey("key");
-        when(settingsService.getCurrentUserSettings()).thenReturn(settings);
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
 
         List<String> texts = IntStream.range(0, 120).mapToObj(i -> "text-" + i).toList();
 
-        when(deepLClient.translate(eq("key"), anyList(), eq("RU"))).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
-            TranslationResponse response = new TranslationResponse();
-            response.setTranslations(chunk.stream().map(text -> "translated-" + text).toList());
-            response.setDetectedSourceLang("EN");
+            DeepLResponse response = new DeepLResponse();
+            response.setTranslations(chunk.stream().map(text -> {
+                DeepLResponse.Translation translation = new DeepLResponse.Translation();
+                translation.setText("translated-" + text);
+                return translation;
+            }).toList());
             return response;
         });
 
-        List<String> result = service.translateTexts(texts, "RU");
+        TranslationResponse result = service.translate(1L, 10L, request(texts));
 
-        assertEquals(120, result.size());
-        assertEquals("translated-text-0", result.getFirst());
-        assertEquals("translated-text-119", result.getLast());
-        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq("RU"));
+        assertEquals(120, result.getItems().size());
+        assertEquals(0, result.getItems().getFirst().getIndex());
+        assertEquals("translated-text-0", result.getItems().getFirst().getText());
+        assertEquals(119, result.getItems().getLast().getIndex());
+        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq("EN"), eq("RU"), anyBoolean());
+    }
+
+    private TranslationRequest request(List<String> texts) {
+        TranslationRequest request = new TranslationRequest();
+        request.setTexts(texts);
+        return request;
     }
 }

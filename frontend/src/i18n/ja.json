@@ -434,7 +434,12 @@
       "savedDetail": "",
       "saveFailed": "",
       "saveFailedDetail": "",
-      "loadError": ""
+      "loadError": "",
+      "replacePlaceholder": "",
+      "configured": "",
+      "clear": "",
+      "cleared": "",
+      "clearedDetail": ""
     }
   },
   "settingsView": {
