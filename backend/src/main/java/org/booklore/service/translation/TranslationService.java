@@ -34,7 +34,7 @@ public class TranslationService {
     static final String AUTO_SOURCE_LANG = "AUTO";
     static final int MAX_TEXTS = 200;
     static final int MAX_TOTAL_TEXT_CHARS = 400_000;
-        private static final String DEFAULT_TARGET_LANG = "RU";
+    private static final String DEFAULT_TARGET_LANG = "RU";
 
     private final TranslationSettingsService settingsService;
     private final DeepLClient deepLClient;
