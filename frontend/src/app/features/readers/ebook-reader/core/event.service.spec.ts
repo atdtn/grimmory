@@ -492,7 +492,7 @@ describe('ReaderEventService', () => {
     expect(emittedEvents.filter(event => event.type === 'text-selected')).toHaveLength(0);
   });
 
-  it('disables native text selection inside touch documents when selection popups are disabled', () => {
+  it('keeps native text selection and the system callout when selection popups are disabled', () => {
     selectionEnabled = false;
     Object.defineProperty(navigator, 'maxTouchPoints', {value: 5, configurable: true});
     const styleDoc = document.implementation.createHTMLDocument('touch-disabled');
@@ -500,7 +500,8 @@ describe('ReaderEventService', () => {
     privateService.injectMobileSelectionStyles(styleDoc);
 
     const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
-    expect(style?.textContent).toContain('user-select: none');
+    expect(style?.textContent).toContain('user-select: text');
+    expect(style?.textContent).toContain('-webkit-touch-callout: default');
   });
 
   it('keeps text selection available on desktop when selection popups are disabled', () => {
@@ -512,9 +513,10 @@ describe('ReaderEventService', () => {
 
     const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
     expect(style?.textContent).toContain('user-select: text');
+    expect(style?.textContent).toContain('-webkit-touch-callout: default');
   });
 
-  it('keeps text selection available on touch devices when selection popups are enabled', () => {
+  it('suppresses the system callout while keeping selection when popups are enabled', () => {
     selectionEnabled = true;
     Object.defineProperty(navigator, 'maxTouchPoints', {value: 5, configurable: true});
     const styleDoc = document.implementation.createHTMLDocument('touch-enabled');
@@ -523,6 +525,7 @@ describe('ReaderEventService', () => {
 
     const style = styleDoc.getElementById('grimmory-mobile-selection-styles');
     expect(style?.textContent).toContain('user-select: text');
+    expect(style?.textContent).toContain('-webkit-touch-callout: none');
   });
 
   it('styles draw-annotation events when a stored annotation style exists', () => {

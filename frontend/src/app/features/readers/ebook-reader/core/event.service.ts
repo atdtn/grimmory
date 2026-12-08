@@ -358,16 +358,15 @@ export class ReaderEventService {
 
     // Read once per document: this user-level setting is changed outside the reader.
     const selectionEnabled = this.viewCallbacks?.isSelectionEnabled?.() ?? true;
-    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    const userSelect = selectionEnabled || !isTouchDevice ? 'text' : 'none';
+    const touchCallout = selectionEnabled ? 'none' : 'default';
 
     const style = doc.createElement('style');
     style.id = styleId;
     style.textContent = `
       * {
-        -webkit-touch-callout: none !important;
-        -webkit-user-select: ${userSelect} !important;
-        user-select: ${userSelect} !important;
+        -webkit-touch-callout: ${touchCallout} !important;
+        -webkit-user-select: text !important;
+        user-select: text !important;
       }
     `;
     doc.head.appendChild(style);
