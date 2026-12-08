@@ -3912,8 +3912,8 @@
       "fontSize": "Размер шрифта",
       "lineSpacing": "Межстрочный интервал",
       "moreSettings": "Дополнительные настройки",
-      "translation": "",
-      "translationUnavailable": ""
+      "translation": "Перевод",
+      "translationUnavailable": "Перевод недоступен. Добавьте ключ DeepL в настройках читалки или откройте книгу на другом языке."
     },
     "panel": {
       "searchTitle": "Поиск",
@@ -4019,8 +4019,8 @@
       "loading": "",
       "close": "",
       "errorHint": "",
-      "chapterErrorSummary": "",
-      "chapterErrorDetail": ""
+      "chapterErrorSummary": "Не удалось перевести главу",
+      "chapterErrorDetail": "Проверьте ключ DeepL, квоту и сетевое подключение."
     }
   },
   "readerPdf": {
