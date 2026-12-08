@@ -52,7 +52,7 @@ class TranslationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TranslationService(settingsService, deepLClient, bookFileRepository, cacheService);
+        service = new TranslationService(settingsService, deepLClient, bookFileRepository, cacheService, new com.fasterxml.jackson.databind.ObjectMapper());
     }
 
     private BookFileEntity epubFile(Long bookId) {
