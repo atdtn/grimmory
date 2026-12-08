@@ -4,6 +4,7 @@ import {catchError, map, switchMap} from 'rxjs/operators';
 import {ReaderAnnotationService, Annotation} from '../features/annotations/annotation-renderer.service';
 import {ReaderEventService, ViewEvent, TextSelection} from './event.service';
 import {ReaderWordAlignmentService} from '../features/translation/word-alignment.service';
+import {ChapterTranslationService} from '../features/translation/chapter-translation.service';
 import {PageInfo, ThemeInfo, PageDecorator} from '../shared/header-footer.util';
 import {EpubStreamingService, EpubBookInfo} from './epub-streaming.service';
 import {ReaderState, ReaderStateService} from '../state/reader-state.service';
@@ -113,6 +114,7 @@ export class ReaderViewManagerService {
   private readonly annotationService = inject(ReaderAnnotationService);
   private readonly eventService = inject(ReaderEventService);
   private readonly wordAlignmentService = inject(ReaderWordAlignmentService);
+  private readonly chapterTranslation = inject(ChapterTranslationService);
   private readonly epubStreamingService = inject(EpubStreamingService);
   private readonly readerStateService = inject(ReaderStateService);
   private view: FoliateViewElement | null = null;
@@ -134,17 +136,33 @@ export class ReaderViewManagerService {
       getCFI: (index: number, range: Range) => this.view?.getCFI(index, range) ?? null,
       getContents: () => this.view?.renderer?.getContents() ?? null,
       isTapToTurnEnabled: () => isTapToTurnEnabled(this.readerStateService.state()),
+      isSwipeNavigationEnabled: () => this.readerStateService.state().flow === 'scrolled',
       isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled,
       onWordTap: (doc: Document, x: number, y: number, index: number) =>
-        this.view ? this.wordAlignmentService.handleTap(doc, x, y, index, this.view) : false,
+        this.view
+          ? this.wordAlignmentService.handleTap(
+              doc,
+              x,
+              y,
+              index,
+              this.view,
+              extraction => this.chapterTranslation.translateParagraph(extraction)
+            )
+          : false,
       onWordHover: (doc: Document, x: number, y: number, index: number) => {
         if (this.view) {
           this.wordAlignmentService.handleHover(doc, x, y, index, this.view);
         }
       },
-      onWordSelection: (doc: Document, range: Range, index: number) =>
-        this.view ? this.wordAlignmentService.handleSelection(doc, range, index, this.view) : false,
-      clearWordHighlight: () => this.wordAlignmentService.clear(),
+      onWordSelection: (doc: Document, range: Range, index: number) => {
+        this.chapterTranslation.cancelPending();
+        return this.view ? this.wordAlignmentService.handleSelection(doc, range, index, this.view) : false;
+      },
+      clearWordHighlight: () => {
+        this.wordAlignmentService.clear();
+        this.chapterTranslation.cancelPending();
+      },
+      clearWordPreview: () => this.wordAlignmentService.clearPreview(),
     });
   }
 

@@ -14,6 +14,7 @@ export interface TranslatedParagraph {
 }
 
 export const TRANSLATION_WORD_ACTIVE_CLASS = 'grimmory-translation-word-active';
+export const TRANSLATION_WORD_HIGHLIGHT_COLOR = '#38bdf8';
 
 @Service()
 export class TranslationDomService {
@@ -65,6 +66,15 @@ export class TranslationDomService {
     return this.registry.get(element) ?? null;
   }
 
+  removeTranslation(element: HTMLElement): void {
+    const translated = this.registry.get(element);
+    if (!translated) {
+      return;
+    }
+    translated.block.remove();
+    this.registry.delete(element);
+  }
+
   setVisible(doc: Document, visible: boolean): void {
     this.ensureStyles(doc);
     doc.documentElement.classList.toggle(TRANSLATION_HIDDEN_CLASS, !visible);
@@ -96,7 +106,7 @@ export class TranslationDomService {
       }
 
       .${TRANSLATION_WORD_ACTIVE_CLASS} {
-        background-color: color-mix(in srgb, currentColor 18%, transparent);
+        background-color: color-mix(in srgb, ${TRANSLATION_WORD_HIGHLIGHT_COLOR} 40%, transparent);
         border-radius: 2px;
       }
     `;

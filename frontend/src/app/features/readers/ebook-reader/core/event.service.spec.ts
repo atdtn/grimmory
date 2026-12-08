@@ -56,6 +56,7 @@ interface PrivateReaderEventService {
   handleSelectionEnd: (doc: Document) => void;
   handleSelectionChange: (doc: Document) => void;
   handleTouchEnd: (event: TouchEvent, doc: Document) => void;
+  handleTouchMove: (event: TouchEvent, doc: Document) => void;
   injectMobileSelectionStyles: (doc: Document) => void;
 }
 
@@ -72,6 +73,9 @@ describe('ReaderEventService', () => {
   const isTapToTurnEnabled = vi.fn(() => tapToTurnForState({tapToTurnPage: tapToTurnEnabled, flow}));
   let selectionEnabled = true;
   const isSelectionEnabled = vi.fn(() => selectionEnabled);
+  let swipeNavigationEnabled = false;
+  const isSwipeNavigationEnabled = vi.fn(() => swipeNavigationEnabled);
+  const clearWordPreview = vi.fn();
   let wordTapHandled = false;
   const onWordTap = vi.fn(() => wordTapHandled);
   let wordSelectionHandled = false;
@@ -150,6 +154,9 @@ describe('ReaderEventService', () => {
     isTapToTurnEnabled.mockClear();
     selectionEnabled = true;
     isSelectionEnabled.mockClear();
+    swipeNavigationEnabled = false;
+    isSwipeNavigationEnabled.mockClear();
+    clearWordPreview.mockClear();
     wordTapHandled = false;
     onWordTap.mockClear();
     wordSelectionHandled = false;
@@ -218,6 +225,8 @@ describe('ReaderEventService', () => {
       getContents,
       isTapToTurnEnabled,
       isSelectionEnabled,
+      isSwipeNavigationEnabled,
+      clearWordPreview,
       onWordTap,
       onWordSelection,
       onWordHover,
@@ -326,7 +335,7 @@ describe('ReaderEventService', () => {
     expect(emittedEvents.at(-1)?.type).toBe('middle-single-tap');
   });
 
-  it('turns the page instead of highlighting when tap-to-turn is enabled', () => {
+  it('highlights a tapped word instead of turning the page when tap-to-turn is enabled', () => {
     getContents.mockReturnValue([{index: 7, doc}]);
     tapToTurnEnabled = true;
     wordTapHandled = true;
@@ -334,7 +343,20 @@ describe('ReaderEventService', () => {
 
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
-    expect(onWordTap).not.toHaveBeenCalled();
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(postMessageSpy).not.toHaveBeenCalled();
+  });
+
+  it('turns the page on a click outside translated words while tap-to-turn is enabled', () => {
+    getContents.mockReturnValue([{index: 7, doc}]);
+    tapToTurnEnabled = true;
+    wordTapHandled = false;
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
     expect(clearWordHighlight).toHaveBeenCalled();
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
   });
@@ -363,9 +385,9 @@ describe('ReaderEventService', () => {
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
   });
 
-  it('highlights a short touch tap when tap-to-turn is disabled', () => {
+  it('highlights a short touch tap on a translated word', () => {
     getContents.mockReturnValue([{index: 5, doc}]);
-    tapToTurnEnabled = false;
+    tapToTurnEnabled = true;
     wordTapHandled = true;
     privateService.touchStartX = 120;
     privateService.touchStartY = 90;
@@ -418,6 +440,47 @@ describe('ReaderEventService', () => {
     doc.body.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, clientX: 14, clientY: 24}));
     expect(onWordHover).toHaveBeenCalledTimes(2);
     expect(onWordHover).toHaveBeenLastCalledWith(doc, 14, 24, 3);
+  });
+
+  it('clears a pinned word highlight when a wheel scroll starts', () => {
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    doc.body.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: 80}));
+
+    expect(clearWordHighlight).toHaveBeenCalled();
+  });
+
+  it('clears a pinned word highlight when a touch scroll starts', () => {
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+    privateService.touchStartX = 100;
+    privateService.touchStartY = 100;
+
+    privateService.handleTouchMove(createTouchEvent('touchmove', [{clientX: 102, clientY: 140}]), doc);
+
+    expect(clearWordHighlight).toHaveBeenCalled();
+  });
+
+  it('clears a pinned word highlight before publishing a relocate', () => {
+    view.dispatchEvent(new CustomEvent('relocate', {detail: {cfi: 'epubcfi(/6/2!/4/2:0)'}}));
+
+    expect(clearWordHighlight).toHaveBeenCalledTimes(1);
+    expect(emittedEvents.at(-1)?.type).toBe('relocate');
+  });
+
+  it('keeps a pinned word highlight on layout-only anchor relocations', () => {
+    view.dispatchEvent(new CustomEvent('relocate', {detail: {reason: 'anchor'}}));
+
+    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(emittedEvents.at(-1)?.type).toBe('relocate');
+  });
+
+  it('clears only the preview when the text selection collapses', () => {
+    privateService.handleSelectionChange(doc);
+    vi.advanceTimersByTime(300);
+
+    expect(clearWordPreview).toHaveBeenCalled();
+    expect(clearWordHighlight).not.toHaveBeenCalled();
+    expect(emittedEvents.at(-1)?.type).toBe('text-deselected');
   });
 
   it('turns pages via side-zone taps on touch devices when tap-to-turn is enabled', () => {
@@ -569,6 +632,43 @@ describe('ReaderEventService', () => {
         index: 7,
       },
     });
+  });
+
+  it('turns pages on a horizontal swipe in the scrolled flow', () => {
+    view.isFixedLayout = false;
+    swipeNavigationEnabled = true;
+    privateService.touchStartX = 150;
+    privateService.touchStartY = 120;
+    privateService.touchStartTime = Date.now() - 100;
+
+    privateService.handleTouchEnd(createTouchEvent('touchend', [{clientX: 60, clientY: 120}]), doc);
+
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores vertical swipes while swipe navigation is enabled', () => {
+    view.isFixedLayout = false;
+    swipeNavigationEnabled = true;
+    privateService.touchStartX = 150;
+    privateService.touchStartY = 220;
+    privateService.touchStartTime = Date.now() - 100;
+
+    privateService.handleTouchEnd(createTouchEvent('touchend', [{clientX: 40, clientY: 100}]), doc);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(prev).not.toHaveBeenCalled();
+  });
+
+  it('keeps swipe navigation off outside scrolled or fixed-layout readers', () => {
+    view.isFixedLayout = false;
+    swipeNavigationEnabled = false;
+    privateService.touchStartX = 150;
+    privateService.touchStartY = 120;
+    privateService.touchStartTime = Date.now() - 100;
+
+    privateService.handleTouchEnd(createTouchEvent('touchend', [{clientX: 60, clientY: 120}]), doc);
+
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('debounces selection changes and only emits when selection text and CFI are available', () => {

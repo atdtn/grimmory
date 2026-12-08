@@ -1,7 +1,7 @@
 import {inject, Service} from '@angular/core';
 import {AnnotationStyle, ReaderAnnotationService} from '../annotations/annotation-renderer.service';
 import {TranslationAlignment} from './translation-api.service';
-import {TranslatedParagraph, TRANSLATION_WORD_ACTIVE_CLASS, TranslationDomService} from './translation-dom.service';
+import {TranslatedParagraph, TRANSLATION_WORD_ACTIVE_CLASS, TRANSLATION_WORD_HIGHLIGHT_COLOR, TranslationDomService} from './translation-dom.service';
 import {
   extractParagraph,
   ParagraphExtraction,
@@ -10,7 +10,9 @@ import {
   TRANSLATION_PARAGRAPH_SELECTOR,
 } from './paragraph-text.util';
 
-export const TRANSLATION_WORD_HIGHLIGHT_COLOR = '#38bdf8';
+export {TRANSLATION_WORD_HIGHLIGHT_COLOR};
+
+export type ParagraphTranslator = (extraction: ParagraphExtraction) => Promise<TranslatedParagraph | null>;
 
 export interface WordHighlightView {
   getCFI(index: number, range: Range): string | null;
@@ -22,6 +24,8 @@ interface Point {
   node: Node;
   offset: number;
 }
+
+type HighlightKind = 'tap' | 'hover' | 'selection';
 
 type SourceWord = TranslationAlignment['sourceWords'][number];
 
@@ -37,6 +41,7 @@ interface ActiveHighlight {
   style: { color: string; style: AnnotationStyle } | null;
   spans: HTMLElement[];
   view: WordHighlightView;
+  kind: HighlightKind;
 }
 
 interface ActiveKey {
@@ -44,9 +49,18 @@ interface ActiveKey {
   ids: number[];
 }
 
+interface SourceTapCandidate {
+  extraction: ParagraphExtraction;
+  offset: number;
+  x: number;
+  y: number;
+}
+
 interface LegacyCaretDocument {
   caretRangeFromPoint?: (x: number, y: number) => Range | null;
 }
+
+const WORD_CODE_POINT = /[\p{L}\p{N}\p{M}]/u;
 
 function caretRangeAt(doc: Document, x: number, y: number): Range | null {
   // SAFETY: Chromium and WebKit expose caretRangeFromPoint although the DOM typings mark it
@@ -55,39 +69,90 @@ function caretRangeAt(doc: Document, x: number, y: number): Range | null {
   return typeof legacy.caretRangeFromPoint === 'function' ? legacy.caretRangeFromPoint(x, y) : null;
 }
 
+function isWordCodePoint(codePoint: number | undefined): boolean {
+  return codePoint !== undefined && WORD_CODE_POINT.test(String.fromCodePoint(codePoint));
+}
+
+function isSourceWordOffset(text: string, offset: number): boolean {
+  if (offset < 0 || offset > text.length) {
+    return false;
+  }
+  if (offset < text.length && isWordCodePoint(text.codePointAt(offset))) {
+    return true;
+  }
+  return offset === text.length && offset > 0 && isWordCodePoint(text.codePointAt(offset - 1));
+}
+
 @Service()
 export class ReaderWordAlignmentService {
   private readonly dom = inject(TranslationDomService);
   private readonly annotations = inject(ReaderAnnotationService);
   private active: ActiveHighlight | null = null;
   private activeKey: ActiveKey | null = null;
+  private tapGeneration = 0;
+  private pendingTap = false;
 
-  handleTap(doc: Document, x: number, y: number, index: number, view: WordHighlightView | null): boolean {
+  handleTap(
+    doc: Document,
+    x: number,
+    y: number,
+    index: number,
+    view: WordHighlightView | null,
+    translate: ParagraphTranslator
+  ): boolean {
     this.clear();
 
     if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
       return false;
     }
 
-    const hit = this.resolvePoint(doc, x, y);
-    if (!hit) {
+    const point = this.pointFromCaret(doc, x, y);
+    if (!point) {
       return false;
     }
 
-    const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
-    this.applyHighlight(hit.translated, range, [hit.word], index, view);
+    const element = point.node instanceof Element ? point.node : point.node.parentElement;
+    const paragraph = element?.closest<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR);
+    if (!paragraph) {
+      return false;
+    }
+
+    const translated = this.dom.getParagraph(paragraph);
+    if (translated?.alignment) {
+      const hit = this.wordAtPoint(point, paragraph, translated);
+      if (!hit) {
+        return false;
+      }
+      const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
+      const pointInTranslation = translated.block.contains(point.node);
+      if (!range || (!pointInTranslation && !this.pointTouchesRange(range, x, y))) {
+        return false;
+      }
+      this.applyHighlight(translated, range, [hit.word], index, view, true, 'tap');
+      return true;
+    }
+
+    const candidate = this.sourceCandidate(point, paragraph, translated, x, y);
+    if (!candidate) {
+      return false;
+    }
+    this.requestHighlight(candidate, index, view, translate);
     return true;
   }
 
   handleHover(doc: Document, x: number, y: number, index: number, view: WordHighlightView | null): void {
+    if (this.pendingTap || this.active?.kind === 'tap') {
+      return;
+    }
+
     if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
-      this.clear();
+      this.clearActive();
       return;
     }
 
     const hit = this.resolvePoint(doc, x, y);
     if (!hit) {
-      this.clear();
+      this.clearActive();
       return;
     }
 
@@ -99,9 +164,9 @@ export class ReaderWordAlignmentService {
       return;
     }
 
-    this.clear();
+    this.clearActive();
     const range = rangeForOffsets(hit.extraction, hit.word.start, hit.word.end);
-    this.applyHighlight(hit.translated, range, [hit.word], index, view);
+    this.applyHighlight(hit.translated, range, [hit.word], index, view, true, 'hover');
   }
 
   handleSelection(doc: Document, range: Range, index: number, view: WordHighlightView | null): boolean {
@@ -134,11 +199,133 @@ export class ReaderWordAlignmentService {
       return false;
     }
 
-    this.applyHighlight(translated, null, words, index, view, false);
+    this.applyHighlight(translated, null, words, index, view, false, 'selection');
     return true;
   }
 
   clear(): void {
+    this.cancelPendingTap();
+    this.clearActive();
+  }
+
+  clearPreview(): void {
+    if (this.active && this.active.kind !== 'tap') {
+      this.clearActive();
+    }
+  }
+
+  private requestHighlight(
+    candidate: SourceTapCandidate,
+    index: number,
+    view: WordHighlightView,
+    translate: ParagraphTranslator
+  ): void {
+    const generation = ++this.tapGeneration;
+    this.pendingTap = true;
+    void translate(candidate.extraction)
+      .then(translated => this.applyPendingHighlight(translated, candidate, index, view, generation))
+      .catch(() => {
+        if (generation === this.tapGeneration) {
+          this.pendingTap = false;
+        }
+      });
+  }
+
+  private applyPendingHighlight(
+    translated: TranslatedParagraph | null,
+    candidate: SourceTapCandidate,
+    index: number,
+    view: WordHighlightView,
+    generation: number
+  ): void {
+    if (generation !== this.tapGeneration) {
+      return;
+    }
+    this.pendingTap = false;
+    if (!this.canHighlight(translated)) {
+      return;
+    }
+
+    const words = translated.alignment.sourceWords;
+    const word = words.find(candidateWord => candidate.offset >= candidateWord.start && candidate.offset < candidateWord.end)
+      ?? words.find(candidateWord => candidate.offset === candidateWord.end);
+    if (!word) {
+      return;
+    }
+
+    const range = rangeForOffsets(candidate.extraction, word.start, word.end);
+    if (!range || !this.pointTouchesRange(range, candidate.x, candidate.y)) {
+      return;
+    }
+
+    this.applyHighlight(translated, range, [word], index, view, true, 'tap');
+  }
+
+  private canHighlight(
+    translated: TranslatedParagraph | null
+  ): translated is TranslatedParagraph & { alignment: TranslationAlignment } {
+    if (!translated?.alignment) {
+      return false;
+    }
+    const doc = translated.element.ownerDocument;
+    if (!doc.isConnected || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
+      return false;
+    }
+    return this.dom.getParagraph(translated.element) === translated;
+  }
+
+  private sourceCandidate(
+    point: Point,
+    paragraph: HTMLElement,
+    translated: TranslatedParagraph | null,
+    x: number,
+    y: number
+  ): SourceTapCandidate | null {
+    if (point.node.nodeType !== Node.TEXT_NODE) {
+      return null;
+    }
+    if (translated?.block.contains(point.node)) {
+      return null;
+    }
+    if (paragraph.querySelector(TRANSLATION_PARAGRAPH_SELECTOR)) {
+      return null;
+    }
+
+    const extraction = extractParagraph(paragraph);
+    if (!extraction) {
+      return null;
+    }
+    const chunk = extraction.chunks.find(candidate => candidate.node === point.node);
+    if (!chunk) {
+      return null;
+    }
+
+    const offset = chunk.start + point.offset - chunk.nodeStart - extraction.leadingTrim;
+    if (!isSourceWordOffset(extraction.text, offset)) {
+      return null;
+    }
+    return {extraction, offset, x, y};
+  }
+
+  private pointTouchesRange(range: Range, x: number, y: number): boolean {
+    if (typeof range.getClientRects !== 'function') {
+      return true;
+    }
+    const rects = Array.from(range.getClientRects());
+    // Detached or unrendered paragraphs have no boxes; the word match above is the best
+    // available signal there, so the tap is still accepted.
+    if (rects.length === 0) {
+      return true;
+    }
+    return rects.some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+  }
+
+  private cancelPendingTap(): void {
+    this.tapGeneration++;
+    this.pendingTap = false;
+  }
+
+  private clearActive(): void {
     const active = this.active;
     this.active = null;
     this.activeKey = null;
@@ -245,7 +432,8 @@ export class ReaderWordAlignmentService {
     words: SourceWord[],
     index: number,
     view: WordHighlightView,
-    drawSource = true
+    drawSource = true,
+    kind: HighlightKind = 'hover'
   ): void {
     const cfi = drawSource && range ? view.getCFI(index, range) : null;
     const ids = new Set(words.map(word => word.id));
@@ -261,7 +449,7 @@ export class ReaderWordAlignmentService {
       view.addAnnotation({value: cfi});
     }
 
-    this.active = {cfi: transientStyle ? cfi : null, style: transientStyle, spans, view};
+    this.active = {cfi: transientStyle ? cfi : null, style: transientStyle, spans, view, kind};
     this.activeKey = {element: translated.element, ids: [...ids]};
   }
 

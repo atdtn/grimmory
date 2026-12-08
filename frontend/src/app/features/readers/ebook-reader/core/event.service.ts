@@ -27,6 +27,7 @@ interface RelocateEventItem {
 
 interface RelocateEventDetail {
   cfi?: string | null;
+  reason?: string;
   fraction?: number;
   tocItem?: RelocateEventItem;
   pageItem?: RelocateEventItem;
@@ -81,11 +82,13 @@ interface ViewCallbacks {
   getCFI: (index: number, range: Range) => string | null;
   getContents: () => { index: number; doc: Document }[] | null;
   isTapToTurnEnabled?: () => boolean;
+  isSwipeNavigationEnabled?: () => boolean;
   isSelectionEnabled?: () => boolean;
   onWordTap?: (doc: Document, x: number, y: number, index: number) => boolean;
   onWordHover?: (doc: Document, x: number, y: number, index: number) => void;
   onWordSelection?: (doc: Document, range: Range, index: number) => boolean;
   clearWordHighlight?: () => void;
+  clearWordPreview?: () => void;
 }
 
 @Service()
@@ -181,6 +184,9 @@ export class ReaderEventService {
 
     this.view.addEventListener('relocate', (event: Event) => {
       const e = event as CustomEvent<RelocateEventDetail>;
+      if (e.detail.reason !== 'anchor') {
+        this.viewCallbacks?.clearWordHighlight?.();
+      }
       this.eventSubject.next({type: 'relocate', detail: e.detail});
     });
 
@@ -305,11 +311,11 @@ export class ReaderEventService {
       const viewportX = iframeRect.left + event.clientX;
       const viewportY = iframeRect.top + event.clientY;
 
-      if (this.viewCallbacks?.isTapToTurnEnabled?.() ?? true) {
-        this.viewCallbacks?.clearWordHighlight?.();
-      } else if (this.handleWordTap(doc, event.clientX, event.clientY)) {
+      if (this.handleWordTap(doc, event.clientX, event.clientY)) {
         return;
       }
+
+      this.viewCallbacks?.clearWordHighlight?.();
 
       window.postMessage({
         type: 'iframe-click',
@@ -338,6 +344,10 @@ export class ReaderEventService {
       this.handleSelectionChange(doc);
     });
 
+    track(doc, 'wheel', () => {
+      this.viewCallbacks?.clearWordHighlight?.();
+    }, {passive: true});
+
     if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches) {
       let lastHover = 0;
       track(doc, 'mousemove', ((event: MouseEvent) => {
@@ -365,7 +375,7 @@ export class ReaderEventService {
     this.selectionChangeTimeout = setTimeout(() => {
       const selection = doc.defaultView?.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-        this.viewCallbacks?.clearWordHighlight?.();
+        this.viewCallbacks?.clearWordPreview?.();
         this.eventSubject.next({type: 'text-deselected'});
         return;
       }
@@ -429,8 +439,8 @@ export class ReaderEventService {
       return;
     }
 
-    if (deltaX > 10 && deltaX > deltaY && !this.isTextSelectionInProgress) {
-      return;
+    if (deltaX > 10 || deltaY > 10) {
+      this.viewCallbacks?.clearWordHighlight?.();
     }
   }
 
@@ -456,7 +466,10 @@ export class ReaderEventService {
       const deltaX = touch.clientX - this.touchStartX;
       const deltaY = Math.abs(touch.clientY - this.touchStartY);
 
-      if (this.view?.isFixedLayout && Math.abs(deltaX) >= this.SWIPE_THRESHOLD_PX && Math.abs(deltaX) > deltaY) {
+      const swipeNavigation = (this.view?.isFixedLayout ?? false)
+        || (this.viewCallbacks?.isSwipeNavigationEnabled?.() ?? false);
+
+      if (swipeNavigation && Math.abs(deltaX) >= this.SWIPE_THRESHOLD_PX && Math.abs(deltaX) > deltaY) {
         if (this.isNavigating) return;
 
         this.isNavigating = true;
@@ -475,12 +488,12 @@ export class ReaderEventService {
         const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
         if (!iframe) return;
 
-        if (this.viewCallbacks?.isTapToTurnEnabled?.() ?? true) {
-          this.viewCallbacks?.clearWordHighlight?.();
-        } else if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
+        if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
           this.isTextSelectionInProgress = false;
           return;
         }
+
+        this.viewCallbacks?.clearWordHighlight?.();
 
         const iframeRect = iframe.getBoundingClientRect();
         const viewportX = iframeRect.left + touch.clientX;

@@ -1,19 +1,27 @@
 import {inject, Service, signal} from '@angular/core';
-import {concatMap, from, map, Subscription, tap} from 'rxjs';
+import {Subscription} from 'rxjs';
 import {MessageService} from '@openng/optimus-ui/api';
 import {TranslocoService} from '@jsverse/transloco';
 import {TranslationApiService} from './translation-api.service';
-import {TranslationDomService} from './translation-dom.service';
-import {extractParagraphs, ParagraphExtraction} from './paragraph-text.util';
+import {TranslatedParagraph, TranslationDomService} from './translation-dom.service';
+import {ParagraphExtraction} from './paragraph-text.util';
 import {isLikelyTargetLanguage} from './language.util';
 import {ReaderStateService} from '../../state/reader-state.service';
 
 export type ChapterTranslationStatus = 'idle' | 'loading' | 'done' | 'error';
 
+interface PendingTranslation {
+  element: HTMLElement;
+  sourceText: string;
+  generation: number;
+  subscription: Subscription | null;
+  promise: Promise<TranslatedParagraph | null>;
+  resolve: (translated: TranslatedParagraph | null) => void;
+  settled: boolean;
+}
+
 @Service()
 export class ChapterTranslationService {
-  private static readonly MAX_PARAGRAPHS_PER_REQUEST = 50;
-
   private readonly api = inject(TranslationApiService);
   private readonly dom = inject(TranslationDomService);
   private readonly stateService = inject(ReaderStateService);
@@ -25,7 +33,8 @@ export class ChapterTranslationService {
   private bookId = 0;
   private bookFileId = 0;
   private generation = 0;
-  private subscription: Subscription | null = null;
+  private active: TranslatedParagraph | null = null;
+  private pending: PendingTranslation | null = null;
   private available: () => boolean = () => true;
 
   initialize(bookId: number, bookFileId: number, available: () => boolean = () => true): void {
@@ -35,88 +44,144 @@ export class ChapterTranslationService {
   }
 
   onSectionLoad(doc: Document | null | undefined): void {
-    if (!doc || !this.stateService.state().translationEnabled || !this.available()) {
-      return;
-    }
-    this.translateDocument(doc);
-  }
-
-  setEnabled(doc: Document | null, enabled: boolean): void {
+    this.cancelPending();
+    this.removeActive();
     if (!doc) {
       return;
     }
-    if (!enabled || !this.available()) {
-      this.cancel();
-      this.dom.setVisible(doc, false);
-      this.status.set('idle');
-      return;
-    }
-    this.translateDocument(doc);
-  }
-
-  reset(): void {
-    this.cancel();
-    this.generation = 0;
+    const visible = this.stateService.state().translationEnabled && this.available();
+    this.dom.setVisible(doc, visible);
     this.status.set('idle');
   }
 
-  private translateDocument(doc: Document): void {
-    this.cancel();
-    const generation = ++this.generation;
-    const paragraphs = extractParagraphs(doc)
-      .filter(paragraph => /\p{L}/u.test(paragraph.text) && !isLikelyTargetLanguage(paragraph.text));
-    if (paragraphs.length === 0) {
-      this.status.set('done');
+  setEnabled(doc: Document | null, enabled: boolean): void {
+    if (!enabled || !this.available()) {
+      this.cancelPending();
+      this.removeActive();
+      if (doc) {
+        this.dom.setVisible(doc, false);
+      }
+      this.status.set('idle');
       return;
     }
+    if (doc) {
+      this.dom.setVisible(doc, true);
+    }
+  }
 
+  translateParagraph(extraction: ParagraphExtraction): Promise<TranslatedParagraph | null> {
+    const element = extraction.element;
+    const doc = element.ownerDocument;
+
+    if (this.active?.element === element && this.active.sourceText === extraction.text) {
+      return Promise.resolve(this.active);
+    }
+    if (this.pending?.element === element && this.pending.sourceText === extraction.text) {
+      return this.pending.promise;
+    }
+
+    this.cancelPending();
+    this.removeActive();
+
+    const state = this.stateService.state();
+    if (!state.translationEnabled || !this.available() || !doc.isConnected
+      || !/\p{L}/u.test(extraction.text) || isLikelyTargetLanguage(extraction.text)) {
+      this.status.set('idle');
+      return Promise.resolve(null);
+    }
+
+    const generation = ++this.generation;
     this.dom.setVisible(doc, true);
     this.status.set('loading');
 
-    const batches = this.batches(paragraphs);
-    this.subscription = from(batches).pipe(
-      concatMap(batch => this.api.translate(
-        this.bookId,
-        this.bookFileId,
-        batch.map(paragraph => paragraph.text),
-        true
-      ).pipe(map(response => ({batch, response})))),
-      tap({error: (error: unknown) => {
-        this.status.set('error');
-        this.showError(error);
-      }})
-    ).subscribe({
-      next: ({batch, response}) => {
-        if (generation !== this.generation || !doc.isConnected) {
+    let settle!: (translated: TranslatedParagraph | null) => void;
+    const promise = new Promise<TranslatedParagraph | null>(resolve => {
+      settle = resolve;
+    });
+    const pending: PendingTranslation = {
+      element,
+      sourceText: extraction.text,
+      generation,
+      subscription: null,
+      promise,
+      resolve: translated => {
+        if (pending.settled) {
           return;
         }
-        for (const item of response.items) {
-          const paragraph = batch[item.index];
-          if (paragraph && item.text) {
-            this.dom.setTranslation(paragraph, item.text, item.alignment ?? null);
-          }
-        }
+        pending.settled = true;
+        settle(translated);
       },
-      complete: () => {
-        if (generation === this.generation) {
-          this.status.set('done');
+      settled: false,
+    };
+    this.pending = pending;
+
+    pending.subscription = this.api.translate(this.bookId, this.bookFileId, [extraction.text], true).subscribe({
+      next: response => {
+        if (!this.isCurrent(pending)) {
+          return;
         }
+        const item = response.items.at(0);
+        if (!item?.text) {
+          this.fail(pending, null);
+          return;
+        }
+        const translated = this.dom.setTranslation(extraction, item.text, item.alignment ?? null);
+        this.active = translated;
+        this.pending = null;
+        this.status.set('done');
+        pending.resolve(translated);
       },
-      error: () => undefined,
+      error: (error: unknown) => {
+        if (!this.isCurrent(pending)) {
+          return;
+        }
+        this.fail(pending, error);
+      },
     });
+
+    return promise;
   }
 
-  private batches(paragraphs: ParagraphExtraction[]): ParagraphExtraction[][] {
-    const batches: ParagraphExtraction[][] = [];
-    for (let start = 0; start < paragraphs.length; start += ChapterTranslationService.MAX_PARAGRAPHS_PER_REQUEST) {
-      batches.push(paragraphs.slice(start, start + ChapterTranslationService.MAX_PARAGRAPHS_PER_REQUEST));
+  reset(): void {
+    this.cancelPending();
+    this.removeActive();
+    this.status.set('idle');
+  }
+
+  private isCurrent(pending: PendingTranslation): boolean {
+    return this.pending === pending
+      && pending.generation === this.generation
+      && pending.element.ownerDocument.isConnected;
+  }
+
+  private fail(pending: PendingTranslation, error: unknown): void {
+    if (this.pending === pending) {
+      this.pending = null;
+      this.status.set('error');
+      this.showError(error);
     }
-    return batches;
+    pending.resolve(null);
   }
 
-  private cancel(): void {
-    this.subscription?.unsubscribe();
-    this.subscription = null;
+  cancelPending(): void {
+    const pending = this.pending;
+    if (!pending) {
+      return;
+    }
+    this.pending = null;
+    this.generation++;
+    pending.subscription?.unsubscribe();
+    pending.resolve(null);
+    this.status.set('idle');
+  }
+
+  private removeActive(): void {
+    const active = this.active;
+    if (!active) {
+      return;
+    }
+    this.active = null;
+    this.dom.removeTranslation(active.element);
   }
 
   private showError(error: unknown): void {

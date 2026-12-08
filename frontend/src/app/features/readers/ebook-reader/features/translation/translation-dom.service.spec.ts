@@ -80,6 +80,34 @@ describe('TranslationDomService', () => {
     expect(styles).toContain('-webkit-user-select: none !important');
   });
 
+  it('removes only the registered translation block and keeps the source text', () => {
+    doc.body.innerHTML = '<p>Hello world</p><p>Second</p>';
+    const [extraction, other] = extractParagraphs(doc);
+    const sourceNode = extraction.element.firstChild;
+    service.setTranslation(extraction, 'Привет мир');
+    service.setTranslation(other, 'Второй');
+
+    service.removeTranslation(extraction.element);
+
+    expect(extraction.element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)).toBeNull();
+    expect(extraction.element.firstChild).toBe(sourceNode);
+    expect(service.getParagraph(extraction.element)).toBeNull();
+    expect(other.element.querySelector(`.${TRANSLATION_BLOCK_CLASS}`)?.textContent).toBe('Второй');
+  });
+
+  it('ignores repeated removal and unregistered elements', () => {
+    doc.body.innerHTML = '<p>Hello</p><p>Second</p>';
+    const [extraction, other] = extractParagraphs(doc);
+    service.setTranslation(extraction, 'Привет');
+
+    service.removeTranslation(extraction.element);
+    service.removeTranslation(extraction.element);
+    service.removeTranslation(other.element);
+
+    expect(doc.querySelectorAll(`.${TRANSLATION_BLOCK_CLASS}`)).toHaveLength(0);
+    expect(service.getParagraph(extraction.element)).toBeNull();
+  });
+
   it('injects the stylesheet only once', () => {
     service.setVisible(doc, true);
     service.setVisible(doc, false);

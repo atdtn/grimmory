@@ -196,11 +196,13 @@ export class EbookReaderComponent implements OnInit {
     effect(() => {
       const enabled = this.translationEnabled();
       const configured = this.translationConfigured();
+      const contents = this.viewManager.getCurrentContents();
       if (!enabled || !configured) {
         this.wordAlignment.clear();
       }
-      const doc = this.viewManager.getCurrentContents()[0]?.doc ?? null;
-      this.chapterTranslation.setEnabled(doc, enabled && configured);
+      for (const {doc} of contents) {
+        this.chapterTranslation.setEnabled(doc, enabled && configured);
+      }
     });
   }
 
