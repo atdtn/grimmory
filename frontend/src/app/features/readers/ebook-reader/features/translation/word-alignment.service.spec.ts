@@ -186,6 +186,36 @@ describe('ReaderWordAlignmentService', () => {
       .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
   });
 
+  it('maps a selection that starts inside an inline element', () => {
+    doc.body.innerHTML = '<p>Hello <em>brave</em> world</p>';
+    const [extraction] = extractParagraphs(doc);
+    dom.setTranslation(extraction, 'Привет храбрый мир', alignment);
+    const em = extraction.element.querySelector('em')!;
+    const range = doc.createRange();
+    range.setStart(em.firstChild!, 0);
+    range.setEnd(em.firstChild!, 5);
+
+    expect(service.handleSelection(doc, range, 0, view)).toBe(true);
+
+    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(highlighted.toString()).toBe('brave');
+  });
+
+  it('maps selection offsets anchored to the paragraph element', () => {
+    doc.body.innerHTML = '<p>Hello <em>brave</em> world</p>';
+    const [extraction] = extractParagraphs(doc);
+    dom.setTranslation(extraction, 'Привет храбрый мир', alignment);
+    const paragraph = extraction.element;
+    const range = doc.createRange();
+    range.setStart(paragraph, 1);
+    range.setEnd(paragraph, 3);
+
+    expect(service.handleSelection(doc, range, 0, view)).toBe(true);
+
+    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
+    expect(highlighted.toString()).toBe('brave world');
+  });
+
   it('maps a selection inside the translated text back to source words', () => {
     const paragraph = translatedParagraph();
     const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="2"]')!;
