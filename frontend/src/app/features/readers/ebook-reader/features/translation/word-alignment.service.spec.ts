@@ -176,8 +176,8 @@ describe('ReaderWordAlignmentService', () => {
 
     expect(service.handleSelection(doc, range, 0, view)).toBe(true);
 
-    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
-    expect(highlighted.toString()).toBe('Hello brave');
+    expect(view.getCFI).not.toHaveBeenCalled();
+    expect(view.addAnnotation).not.toHaveBeenCalled();
     expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="0"]')!
       .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
     expect(paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!
@@ -197,8 +197,9 @@ describe('ReaderWordAlignmentService', () => {
 
     expect(service.handleSelection(doc, range, 0, view)).toBe(true);
 
-    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
-    expect(highlighted.toString()).toBe('brave');
+    expect(view.getCFI).not.toHaveBeenCalled();
+    expect(extraction.element.querySelector<HTMLElement>('[data-source-word-id="1"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
   });
 
   it('maps selection offsets anchored to the paragraph element', () => {
@@ -212,8 +213,10 @@ describe('ReaderWordAlignmentService', () => {
 
     expect(service.handleSelection(doc, range, 0, view)).toBe(true);
 
-    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
-    expect(highlighted.toString()).toBe('brave world');
+    expect(extraction.element.querySelector<HTMLElement>('[data-source-word-id="1"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+    expect(extraction.element.querySelector<HTMLElement>('[data-source-word-id="2"]')!
+      .classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
   });
 
   it('maps a selection inside the translated text back to source words', () => {
@@ -225,9 +228,39 @@ describe('ReaderWordAlignmentService', () => {
 
     expect(service.handleSelection(doc, range, 0, view)).toBe(true);
 
-    const [, highlighted] = view.getCFI.mock.calls[0] as [number, Range];
-    expect(highlighted.toString()).toBe('world');
+    expect(view.addAnnotation).not.toHaveBeenCalled();
     expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
+  it('keeps a note created from the selected word when the selection clears', () => {
+    const paragraph = translatedParagraph();
+    const textNode = paragraph.firstChild as Text;
+    const range = doc.createRange();
+    range.setStart(textNode, 6);
+    range.setEnd(textNode, 11);
+    service.handleSelection(doc, range, 0, view);
+
+    const savedView = {addAnnotation: vi.fn(), deleteAnnotation: vi.fn(), showAnnotation: vi.fn()};
+    annotations.addAnnotation(savedView, {value: 'cfi-word', color: '#f97316', style: 'underline'});
+
+    service.clear();
+
+    expect(annotations.getAnnotationStyle('cfi-word')).toEqual({color: '#f97316', style: 'underline'});
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
+  });
+
+  it('keeps a note created on the hovered word when the hover clears', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    service.handleHover(doc, 10, 20, 0, view);
+
+    const savedView = {addAnnotation: vi.fn(), deleteAnnotation: vi.fn(), showAnnotation: vi.fn()};
+    annotations.addAnnotation(savedView, {value: 'cfi-word', color: '#f97316', style: 'underline'});
+
+    service.clear();
+
+    expect(annotations.getAnnotationStyle('cfi-word')).toEqual({color: '#f97316', style: 'underline'});
+    expect(view.deleteAnnotation).not.toHaveBeenCalled();
   });
 
   it('clears the pair when a selection misses translated paragraphs', () => {

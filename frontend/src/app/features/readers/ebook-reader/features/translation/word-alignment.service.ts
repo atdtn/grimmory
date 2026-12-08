@@ -1,5 +1,5 @@
 import {inject, Service} from '@angular/core';
-import {ReaderAnnotationService} from '../annotations/annotation-renderer.service';
+import {AnnotationStyle, ReaderAnnotationService} from '../annotations/annotation-renderer.service';
 import {TranslationAlignment} from './translation-api.service';
 import {TranslatedParagraph, TRANSLATION_WORD_ACTIVE_CLASS, TranslationDomService} from './translation-dom.service';
 import {
@@ -34,6 +34,7 @@ interface WordHit {
 
 interface ActiveHighlight {
   cfi: string | null;
+  style: { color: string; style: AnnotationStyle } | null;
   spans: HTMLElement[];
   view: WordHighlightView;
 }
@@ -133,9 +134,7 @@ export class ReaderWordAlignmentService {
       return false;
     }
 
-    const start = Math.min(...words.map(word => word.start));
-    const end = Math.max(...words.map(word => word.end));
-    this.applyHighlight(translated, rangeForOffsets(extraction, start, end), words, index, view);
+    this.applyHighlight(translated, null, words, index, view, false);
     return true;
   }
 
@@ -148,7 +147,7 @@ export class ReaderWordAlignmentService {
     }
 
     active.spans.forEach(span => span.classList.remove(TRANSLATION_WORD_ACTIVE_CLASS));
-    if (active.cfi) {
+    if (active.cfi && active.style && this.annotations.getAnnotationStyle(active.cfi) === active.style) {
       this.annotations.removeTransientStyle(active.cfi);
       try {
         void Promise.resolve(active.view.deleteAnnotation({value: active.cfi})).catch(() => undefined);
@@ -245,21 +244,24 @@ export class ReaderWordAlignmentService {
     range: Range | null,
     words: SourceWord[],
     index: number,
-    view: WordHighlightView
+    view: WordHighlightView,
+    drawSource = true
   ): void {
-    const cfi = range ? view.getCFI(index, range) : null;
+    const cfi = drawSource && range ? view.getCFI(index, range) : null;
     const ids = new Set(words.map(word => word.id));
     const spans = Array.from(translated.block.querySelectorAll<HTMLElement>('[data-source-word-id]'))
       .filter(span => ids.has(Number(span.dataset['sourceWordId'])));
     spans.forEach(span => span.classList.add(TRANSLATION_WORD_ACTIVE_CLASS));
 
     const savedAnnotation = cfi ? this.annotations.getAnnotationStyle(cfi) : undefined;
+    let transientStyle: { color: string; style: AnnotationStyle } | null = null;
     if (cfi && !savedAnnotation) {
-      this.annotations.setTransientStyle(cfi, {color: TRANSLATION_WORD_HIGHLIGHT_COLOR, style: 'highlight'});
+      transientStyle = {color: TRANSLATION_WORD_HIGHLIGHT_COLOR, style: 'highlight'};
+      this.annotations.setTransientStyle(cfi, transientStyle);
       view.addAnnotation({value: cfi});
     }
 
-    this.active = {cfi: savedAnnotation ? null : cfi, spans, view};
+    this.active = {cfi: transientStyle ? cfi : null, style: transientStyle, spans, view};
     this.activeKey = {element: translated.element, ids: [...ids]};
   }
 
