@@ -24,13 +24,13 @@ public class TranslationSettingsService {
     private final UserRepository userRepository;
     private final AuthenticationService authenticationService;
 
-    @Transactional
+    @Transactional(readOnly = true)
     public TranslationSettings getCurrentUserSettings() {
         BookLoreUser user = authenticationService.getAuthenticatedUser();
         return getSettingsForUserId(user.getId());
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public TranslationSettings getSettingsForUserId(Long userId) {
         BookLoreUserEntity user = userRepository.findByIdWithSettings(userId)
                 .orElseThrow(() -> ApiError.USER_NOT_FOUND.createException(userId));

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.Optional;
@@ -39,6 +40,18 @@ class TranslationSettingsServiceTest {
     @BeforeEach
     void setUp() {
         service = new TranslationSettingsService(userRepository, authenticationService);
+    }
+
+    @Test
+    @DisplayName("Should mark read-only settings lookups as read-only transactions")
+    void readSettings_shouldUseReadOnlyTransactions() throws NoSuchMethodException {
+        Transactional current = TranslationSettingsService.class
+                .getMethod("getCurrentUserSettings").getAnnotation(Transactional.class);
+        Transactional forUser = TranslationSettingsService.class
+                .getMethod("getSettingsForUserId", Long.class).getAnnotation(Transactional.class);
+
+        assertTrue(current.readOnly());
+        assertTrue(forUser.readOnly());
     }
 
     @Test
