@@ -1,7 +1,7 @@
 package org.booklore.service.translation;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.booklore.exception.ApiError;
 import org.booklore.model.dto.DeepLResponse;
@@ -270,7 +270,7 @@ public class TranslationService {
         }
         try {
             return objectMapper.writeValueAsString(alignment);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw ApiError.INTERNAL_SERVER_ERROR.createException("Could not serialize translation alignment.");
         }
     }
@@ -281,7 +281,7 @@ public class TranslationService {
         }
         try {
             return objectMapper.readValue(json, TranslationAlignment.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
