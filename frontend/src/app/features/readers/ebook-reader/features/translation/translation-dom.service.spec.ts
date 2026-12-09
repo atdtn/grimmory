@@ -108,6 +108,17 @@ describe('TranslationDomService', () => {
     expect(service.getParagraph(extraction.element)).toBeNull();
   });
 
+  it('forces the word highlight over the reader theme background rule', () => {
+    doc.body.innerHTML = '<p>Hello</p>';
+    const [extraction] = extractParagraphs(doc);
+    service.setTranslation(extraction, 'Привет');
+
+    const styles = doc.getElementById('grimmory-translation-styles')?.textContent ?? '';
+
+    expect(styles).toMatch(/grimmory-translation-word-active[^}]*background-color:[^;]+!important/s);
+    expect(styles).toMatch(/grimmory-translation[^}]*opacity: 1 !important/s);
+  });
+
   it('injects the stylesheet only once', () => {
     service.setVisible(doc, true);
     service.setVisible(doc, false);

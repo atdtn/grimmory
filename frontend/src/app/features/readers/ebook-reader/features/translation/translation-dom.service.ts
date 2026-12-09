@@ -106,8 +106,13 @@ export class TranslationDomService {
       }
 
       .${TRANSLATION_WORD_ACTIVE_CLASS} {
-        background-color: color-mix(in srgb, ${TRANSLATION_WORD_HIGHLIGHT_COLOR} 40%, transparent);
+        background-color: color-mix(in srgb, ${TRANSLATION_WORD_HIGHLIGHT_COLOR} 55%, transparent) !important;
         border-radius: 2px;
+      }
+
+      .${TRANSLATION_BLOCK_CLASS}:has(.${TRANSLATION_WORD_ACTIVE_CLASS}),
+      .${TRANSLATION_BLOCK_CLASS}.${TRANSLATION_WORD_ACTIVE_CLASS} {
+        opacity: 1 !important;
       }
     `;
     doc.head.appendChild(style);
