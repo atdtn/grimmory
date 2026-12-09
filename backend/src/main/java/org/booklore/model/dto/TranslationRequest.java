@@ -15,4 +15,10 @@ public class TranslationRequest {
     private String sourceLang;
     private String targetLang = "RU";
     private boolean align = false;
+    /**
+     * Neighbouring text that helps DeepL resolve pronouns and terms. It is not translated,
+     * not billed by DeepL and not part of the cache key.
+     */
+    @Size(max = 2000)
+    private String context;
 }

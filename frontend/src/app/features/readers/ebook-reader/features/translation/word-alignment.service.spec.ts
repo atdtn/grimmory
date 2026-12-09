@@ -127,6 +127,28 @@ describe('ReaderWordAlignmentService', () => {
     expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(false);
   });
 
+  it('leaves a page-turn zone tap on untranslated text to navigation', () => {
+    doc.body.innerHTML = '<p>Plain paragraph</p>';
+    installCaretRangeAt(doc.querySelector('p')!.firstChild as Text, 2);
+    const noop = () => undefined;
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, noop, noop, false)).toBe(false);
+
+    expect(translate).not.toHaveBeenCalled();
+  });
+
+  it('keeps a translated paragraph interactive in a page-turn zone', () => {
+    const paragraph = translatedParagraph();
+    installCaretRangeAt(paragraph.firstChild as Text, 7);
+    const noop = () => undefined;
+
+    expect(service.handleTap(doc, 10, 20, 0, view, translate, noop, noop, false)).toBe(true);
+
+    expect(translate).not.toHaveBeenCalled();
+    const span = paragraph.querySelector<HTMLElement>('[data-source-word-id="1"]')!;
+    expect(span.classList.contains(TRANSLATION_WORD_ACTIVE_CLASS)).toBe(true);
+  });
+
   it('ignores taps while translations are hidden and clears the previous pair', () => {
     const paragraph = translatedParagraph();
     installCaretRangeAt(paragraph.firstChild as Text, 7);

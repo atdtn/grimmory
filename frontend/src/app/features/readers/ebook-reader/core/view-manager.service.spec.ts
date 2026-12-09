@@ -79,10 +79,10 @@ describe('ReaderViewManagerService wiring', () => {
     const doc = document.implementation.createHTMLDocument('book');
     const extraction = {element: doc.createElement('p'), text: 'Hello', chunks: [], leadingTrim: 0};
 
-    expect(callbacks.onWordTap(doc, 12, 34, 5)).toBe(true);
+    expect(callbacks.onWordTap(doc, 12, 34, 5, false)).toBe(true);
 
     expect(alignment.handleTap).toHaveBeenCalledWith(
-      doc, 12, 34, 5, expect.anything(), expect.any(Function), expect.any(Function), expect.any(Function)
+      doc, 12, 34, 5, expect.anything(), expect.any(Function), expect.any(Function), expect.any(Function), false
     );
     const [, , , , view, translate, collapse, cancelPending] = alignment.handleTap.mock.calls[0];
     expect((view as HTMLElement).tagName.toLowerCase()).toBe('foliate-view');

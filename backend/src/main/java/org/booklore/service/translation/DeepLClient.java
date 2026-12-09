@@ -29,13 +29,17 @@ public class DeepLClient {
         return apiKey.endsWith(":fx") ? FREE_BASE_URL : PRO_BASE_URL;
     }
 
-    public DeepLResponse translate(String apiKey, List<String> texts, String sourceLang, String targetLang, boolean aligned) {
+    public DeepLResponse translate(
+            String apiKey, List<String> texts, String sourceLang, String targetLang, boolean aligned, String context) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("text", texts);
         if (sourceLang != null && !sourceLang.isBlank()) {
             body.put("source_lang", sourceLang);
         }
         body.put("target_lang", targetLang);
+        if (context != null && !context.isBlank()) {
+            body.put("context", context);
+        }
         if (aligned) {
             body.put("tag_handling", "xml");
             body.put("tag_handling_version", "v2");

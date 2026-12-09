@@ -104,7 +104,8 @@ export class ReaderWordAlignmentService {
     view: WordHighlightView | null,
     translate: ParagraphTranslator,
     collapse: (element: HTMLElement) => void = () => undefined,
-    cancelPending: () => void = () => undefined
+    cancelPending: () => void = () => undefined,
+    canStartTranslation = true
   ): boolean {
     if (!view || doc.documentElement.classList.contains(TRANSLATION_HIDDEN_CLASS)) {
       this.clear();
@@ -148,6 +149,11 @@ export class ReaderWordAlignmentService {
       this.clear();
       this.applyHighlight(translated, range, [hit.word], index, view, true, 'tap');
       return true;
+    }
+
+    // A tap in a page-turn zone belongs to navigation unless it targets a translated paragraph.
+    if (!canStartTranslation) {
+      return false;
     }
 
     const candidate = this.sourceCandidate(point, paragraph, translated, x, y);

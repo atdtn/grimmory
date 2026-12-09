@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -104,7 +105,7 @@ class TranslationServiceTest {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L))
                 .thenReturn(Optional.of(bookFile(1L, BookFileType.FB2)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class)))
                 .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
 
         TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
@@ -177,7 +178,7 @@ class TranslationServiceTest {
 
         List<String> texts = IntStream.range(0, 120).mapToObj(i -> "text-" + i).toList();
 
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class))).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             DeepLResponse response = new DeepLResponse();
             response.setTranslations(chunk.stream().map(text -> {
@@ -194,7 +195,7 @@ class TranslationServiceTest {
         assertEquals(0, result.getItems().getFirst().getIndex());
         assertEquals("translated-text-0", result.getItems().getFirst().getText());
         assertEquals(119, result.getItems().getLast().getIndex());
-        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
+        verify(deepLClient, times(3)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class));
     }
 
     @Test
@@ -224,7 +225,7 @@ class TranslationServiceTest {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
 
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean())).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class))).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             DeepLResponse response = new DeepLResponse();
             response.setTranslations(chunk.stream().map(text -> {
@@ -240,7 +241,7 @@ class TranslationServiceTest {
         assertEquals(2, result.getItems().size());
         assertEquals("translated-Hello", result.getItems().get(0).getText());
         assertEquals("translated-Hello", result.getItems().get(1).getText());
-        verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean());
+        verify(deepLClient, times(1)).translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class));
         verify(cacheService, times(1)).save(eq(10L), anyString(), eq("AUTO"), eq("RU"), eq(false), eq("Hello"), eq("translated-Hello"), eq(null));
     }
 
@@ -257,7 +258,7 @@ class TranslationServiceTest {
         request.setAlign(true);
 
         List<List<String>> sentBatches = new java.util.ArrayList<>();
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(true))).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(true), nullable(String.class))).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             sentBatches.add(List.copyOf(chunk));
             return echoResponse(chunk);
@@ -290,7 +291,7 @@ class TranslationServiceTest {
                 .toList();
 
         List<List<String>> sentBatches = new java.util.ArrayList<>();
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false))).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false), nullable(String.class))).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             sentBatches.add(List.copyOf(chunk));
             return echoResponse(chunk);
@@ -307,11 +308,37 @@ class TranslationServiceTest {
     }
 
     @Test
+    @DisplayName("Should forward trimmed context to DeepL and shrink the batch budget by its size")
+    void translate_withContext_shouldForwardContextAndReserveBudget() {
+        when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
+        when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
+
+        List<String> texts = IntStream.range(0, 15)
+                .mapToObj(i -> "text" + i + " " + "a".repeat(7900))
+                .toList();
+        TranslationRequest request = request(texts);
+        request.setContext("  " + "c".repeat(2000) + "  ");
+
+        List<Integer> batchSizes = new java.util.ArrayList<>();
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false), eq("c".repeat(2000))))
+                .thenAnswer(invocation -> {
+                    List<String> chunk = invocation.getArgument(1);
+                    batchSizes.add(chunk.size());
+                    return echoResponse(chunk);
+                });
+
+        service.translate(1L, 10L, request);
+
+        // 15 texts take ~118.7 KB: they fit the 120 KB budget alone, but not once 2 KB of context is reserved.
+        assertEquals(List.of(14, 1), batchSizes);
+    }
+
+    @Test
     @DisplayName("Should still return translations when a concurrent cache insert wins the race")
     void translate_whenCacheSaveLosesRace_shouldStillReturnTranslations() {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class)))
                 .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
         doThrow(new DataIntegrityViolationException("duplicate"))
                 .when(cacheService).save(anyLong(), anyString(), anyString(), anyString(), anyBoolean(),
@@ -327,7 +354,7 @@ class TranslationServiceTest {
     void translate_whenSourceLangMissing_shouldUseAutoCacheKey() {
         when(bookFileRepository.findByIdWithBookAndLibraryPath(10L)).thenReturn(Optional.of(epubFile(1L)));
         when(settingsService.getRequiredApiKeyForCurrentUser()).thenReturn("key");
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean()))
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), anyBoolean(), nullable(String.class)))
                 .thenAnswer(invocation -> echoResponse(invocation.getArgument(1)));
 
         TranslationResponse result = service.translate(1L, 10L, request(List.of("Hello")));
@@ -349,7 +376,7 @@ class TranslationServiceTest {
                 .toList();
 
         List<List<String>> sentBatches = new java.util.ArrayList<>();
-        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false))).thenAnswer(invocation -> {
+        when(deepLClient.translate(eq("key"), anyList(), eq((String) null), eq("RU"), eq(false), nullable(String.class))).thenAnswer(invocation -> {
             List<String> chunk = invocation.getArgument(1);
             sentBatches.add(List.copyOf(chunk));
             return echoResponse(chunk);

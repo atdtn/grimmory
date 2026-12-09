@@ -17,24 +17,77 @@ export interface ParagraphExtraction {
 }
 
 export function extractParagraphs(doc: Document): ParagraphExtraction[] {
-  if (!doc.body) {
-    return [];
-  }
-
   const paragraphs: ParagraphExtraction[] = [];
-  for (const element of Array.from(doc.body.querySelectorAll<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR))) {
-    if (element.closest(`.${TRANSLATION_BLOCK_CLASS}`)) {
-      continue;
-    }
-    if (element.querySelector(TRANSLATION_PARAGRAPH_SELECTOR)) {
-      continue;
-    }
+  for (const element of paragraphElements(doc)) {
     const extraction = extractParagraph(element);
     if (extraction && extraction.text.trim()) {
       paragraphs.push(extraction);
     }
   }
   return paragraphs;
+}
+
+/** Matches the backend limit on TranslationRequest.context. */
+export const TRANSLATION_CONTEXT_MAX_CHARS = 2000;
+
+/**
+ * Text of the nearest non-empty paragraphs before and after `element`, trimmed to whole
+ * words so the result stays within `maxChars`. DeepL reads it to resolve pronouns and terms.
+ */
+export function paragraphContext(element: HTMLElement, maxChars = TRANSLATION_CONTEXT_MAX_CHARS): string {
+  const elements = paragraphElements(element.ownerDocument);
+  const index = elements.indexOf(element);
+  if (index < 0) {
+    return '';
+  }
+  const budget = Math.floor((maxChars - 1) / 2);
+  const before = tail(neighbourText(elements, index, -1), budget);
+  const after = head(neighbourText(elements, index, 1), budget);
+  return [before, after].filter(Boolean).join('\n');
+}
+
+function paragraphElements(doc: Document): HTMLElement[] {
+  if (!doc.body) {
+    return [];
+  }
+  return Array.from(doc.body.querySelectorAll<HTMLElement>(TRANSLATION_PARAGRAPH_SELECTOR)).filter(element =>
+    !element.closest(`.${TRANSLATION_BLOCK_CLASS}`) && !element.querySelector(TRANSLATION_PARAGRAPH_SELECTOR)
+  );
+}
+
+function neighbourText(elements: HTMLElement[], index: number, step: 1 | -1): string {
+  for (let cursor = index + step; cursor >= 0 && cursor < elements.length; cursor += step) {
+    const text = extractParagraph(elements[cursor])?.text ?? '';
+    if (text) {
+      return text;
+    }
+  }
+  return '';
+}
+
+function head(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  const cut = text.slice(0, maxChars);
+  if (/\s/.test(text[maxChars])) {
+    return cut.trimEnd();
+  }
+  const lastSpace = cut.search(/\s\S*$/);
+  return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd();
+}
+
+function tail(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  const start = text.length - maxChars;
+  const cut = text.slice(start);
+  if (/\s/.test(text[start - 1])) {
+    return cut.trimStart();
+  }
+  const firstSpace = cut.search(/\s/);
+  return (firstSpace >= 0 && firstSpace < cut.length - 1 ? cut.slice(firstSpace) : cut).trimStart();
 }
 
 export function extractParagraph(element: HTMLElement): ParagraphExtraction | null {

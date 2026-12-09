@@ -70,6 +70,7 @@ public class TranslationService {
         String cacheSourceLang = deepLSourceLang == null ? AUTO_SOURCE_LANG : deepLSourceLang;
         String targetLang = normalizeLang(request.getTargetLang(), DEFAULT_TARGET_LANG);
         boolean aligned = request.isAlign();
+        String context = normalizeContext(request.getContext());
 
         List<String> hashes = texts.stream().map(TranslationCacheService::hash).toList();
         Map<String, String> uniqueByHash = new LinkedHashMap<>();
@@ -81,7 +82,7 @@ public class TranslationService {
                 bookFileId, uniqueByHash.keySet(), cacheSourceLang, targetLang, aligned);
 
         Map<String, FreshTranslation> fresh = translateMisses(
-                apiKey, bookFileId, uniqueByHash, cached, deepLSourceLang, cacheSourceLang, targetLang, aligned);
+                apiKey, bookFileId, uniqueByHash, cached, deepLSourceLang, cacheSourceLang, targetLang, aligned, context);
 
         TranslationResponse response = new TranslationResponse();
         List<TranslationResponse.Item> items = new ArrayList<>(texts.size());
@@ -109,7 +110,7 @@ public class TranslationService {
     private Map<String, FreshTranslation> translateMisses(
             String apiKey, Long bookFileId, Map<String, String> uniqueByHash,
             Map<String, TranslationCacheEntity> cached, String deepLSourceLang, String cacheSourceLang,
-            String targetLang, boolean aligned) {
+            String targetLang, boolean aligned, String context) {
         List<Map.Entry<String, String>> misses = uniqueByHash.entrySet().stream()
                 .filter(entry -> !cached.containsKey(entry.getKey()))
                 .toList();
@@ -125,12 +126,14 @@ public class TranslationService {
         }
 
         Map<String, List<PartResult>> resultsByHash = new HashMap<>();
-        for (List<PreparedText> batch : batches(prepared)) {
+        int contextBytes = context == null ? 0 : context.getBytes(StandardCharsets.UTF_8).length;
+        for (List<PreparedText> batch : batches(prepared, MAX_REQUEST_BYTES - contextBytes)) {
             List<String> requestTexts = batch.stream()
                     .map(text -> text.tagging() != null ? text.tagging().xml() : text.text())
                     .toList();
 
-            DeepLResponse deepLResponse = deepLClient.translate(apiKey, requestTexts, deepLSourceLang, targetLang, aligned);
+            DeepLResponse deepLResponse = deepLClient.translate(
+                    apiKey, requestTexts, deepLSourceLang, targetLang, aligned, context);
             List<DeepLResponse.Translation> translations = deepLResponse.getTranslations();
             if (translations.size() != batch.size()) {
                 throw ApiError.INTERNAL_SERVER_ERROR.createException("DeepL returned an unexpected number of translations.");
@@ -168,14 +171,14 @@ public class TranslationService {
         return fresh;
     }
 
-    private List<List<PreparedText>> batches(List<PreparedText> texts) {
+    private List<List<PreparedText>> batches(List<PreparedText> texts, int maxRequestBytes) {
         List<List<PreparedText>> batches = new ArrayList<>();
         List<PreparedText> current = new ArrayList<>();
         int bytes = 0;
         for (PreparedText text : texts) {
             int length = requestLength(text);
             if (!current.isEmpty()
-                    && (current.size() == MAX_TEXTS_PER_REQUEST || bytes + length > MAX_REQUEST_BYTES)) {
+                    && (current.size() == MAX_TEXTS_PER_REQUEST || bytes + length > maxRequestBytes)) {
                 batches.add(current);
                 current = new ArrayList<>();
                 bytes = 0;
@@ -351,6 +354,10 @@ public class TranslationService {
     }
 
     private record FreshTranslation(String text, TranslationAlignment alignment) {
+    }
+
+    private String normalizeContext(String context) {
+        return context == null || context.isBlank() ? null : context.trim();
     }
 
     private String normalizeSourceLang(String lang) {

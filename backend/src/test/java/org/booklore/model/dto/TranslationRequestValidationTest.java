@@ -33,4 +33,15 @@ class TranslationRequestValidationTest {
         tooMany.setTexts(IntStream.range(0, 201).mapToObj(i -> "text-" + i).toList());
         assertFalse(validator.validate(tooMany).isEmpty());
     }
+
+    @Test
+    void limitsContextLength() {
+        TranslationRequest request = new TranslationRequest();
+        request.setTexts(List.of("Hello"));
+        request.setContext("a".repeat(2000));
+        assertTrue(validator.validate(request).isEmpty());
+
+        request.setContext("a".repeat(2001));
+        assertFalse(validator.validate(request).isEmpty());
+    }
 }

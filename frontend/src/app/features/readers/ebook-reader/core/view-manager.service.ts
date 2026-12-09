@@ -138,7 +138,7 @@ export class ReaderViewManagerService {
       isTapToTurnEnabled: () => isTapToTurnEnabled(this.readerStateService.state()),
       isSwipeNavigationEnabled: () => this.readerStateService.state().flow === 'scrolled',
       isSelectionEnabled: () => this.readerStateService.state().selectionPopupsEnabled,
-      onWordTap: (doc: Document, x: number, y: number, index: number) =>
+      onWordTap: (doc: Document, x: number, y: number, index: number, canStartTranslation: boolean) =>
         this.view
           ? this.wordAlignmentService.handleTap(
               doc,
@@ -148,7 +148,8 @@ export class ReaderViewManagerService {
               this.view,
               extraction => this.chapterTranslation.translateParagraph(extraction),
               element => this.chapterTranslation.collapse(element),
-              () => this.chapterTranslation.cancelPending()
+              () => this.chapterTranslation.cancelPending(),
+              canStartTranslation
             )
           : false,
       onWordHover: (doc: Document, x: number, y: number, index: number) => {

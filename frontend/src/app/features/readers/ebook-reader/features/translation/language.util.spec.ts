@@ -11,6 +11,14 @@ describe('language.util', () => {
     expect(isLikelyTargetLanguage('Grimmory is a library для чтения')).toBe(false);
   });
 
+  it('treats other Cyrillic languages as foreign', () => {
+    expect(isLikelyTargetLanguage('Це вже інший текст')).toBe(false); // Ukrainian
+    expect(isLikelyTargetLanguage('Гэта беларускі тэкст і ўсё')).toBe(false); // Belarusian
+    expect(isLikelyTargetLanguage('Ово је српски језик')).toBe(false); // Serbian
+    expect(isLikelyTargetLanguage('Қазақ тілі')).toBe(false); // Kazakh
+    expect(isLikelyTargetLanguage('Ёлка и ещё что-то')).toBe(true);
+  });
+
   it('recognizes Russian book metadata', () => {
     expect(bookMatchesTargetLanguage('ru')).toBe(true);
     expect(bookMatchesTargetLanguage('ru-RU')).toBe(true);

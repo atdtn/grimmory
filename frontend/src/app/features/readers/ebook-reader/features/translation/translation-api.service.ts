@@ -30,6 +30,15 @@ interface TranslationRequestPayload {
   sourceLang: string | null;
   targetLang: string;
   align: boolean;
+  context?: string;
+}
+
+export interface TranslateOptions {
+  align?: boolean;
+  /** Neighbouring text DeepL uses to disambiguate; it is neither translated nor billed. */
+  context?: string | null;
+  sourceLang?: string | null;
+  targetLang?: string;
 }
 
 @Service()
@@ -41,11 +50,12 @@ export class TranslationApiService {
     bookId: number,
     bookFileId: number,
     texts: string[],
-    align = false,
-    sourceLang: string | null = null,
-    targetLang = 'RU'
+    {align = false, context = null, sourceLang = null, targetLang = 'RU'}: TranslateOptions = {}
   ): Observable<TranslationResponse> {
     const payload: TranslationRequestPayload = {texts, sourceLang, targetLang, align};
+    if (context?.trim()) {
+      payload.context = context;
+    }
     return this.http.post<TranslationResponse>(
       `${this.baseUrl}/${bookId}/files/${bookFileId}/translations`,
       payload

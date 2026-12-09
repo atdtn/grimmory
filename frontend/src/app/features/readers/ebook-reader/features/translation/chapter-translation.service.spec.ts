@@ -105,6 +105,7 @@ describe('ChapterTranslationService', () => {
     expect(requests).toHaveLength(1);
     expect((requests[0].request.body as { texts: string[]; align: boolean }).texts).toEqual(['Hello world']);
     expect((requests[0].request.body as { texts: string[]; align: boolean }).align).toBe(true);
+    expect((requests[0].request.body as { context?: string }).context).toBe('Second paragraph');
 
     requests[0].flush({items: [{index: 0, text: 'Привет мир', alignment}]});
     const translated = await promise;

@@ -84,7 +84,11 @@ interface ViewCallbacks {
   isTapToTurnEnabled?: () => boolean;
   isSwipeNavigationEnabled?: () => boolean;
   isSelectionEnabled?: () => boolean;
-  onWordTap?: (doc: Document, x: number, y: number, index: number) => boolean;
+  /**
+   * `canStartTranslation` is false for taps in the page-turn zones: they may still interact
+   * with an already translated paragraph, but must not start translating a new one.
+   */
+  onWordTap?: (doc: Document, x: number, y: number, index: number, canStartTranslation: boolean) => boolean;
   onWordHover?: (doc: Document, x: number, y: number, index: number) => void;
   onWordSelection?: (doc: Document, range: Range, index: number) => boolean;
   clearWordPreview?: () => void;
@@ -98,7 +102,6 @@ export class ReaderEventService {
   private readonly LEFT_ZONE_PERCENT = 0.3;
   private readonly RIGHT_ZONE_PERCENT = 0.7;
   private readonly SWIPE_THRESHOLD_PX = 50;
-  private readonly HOVER_THROTTLE_MS = 50;
 
   private view: EventServiceView | null = null;
   private viewCallbacks: ViewCallbacks | null = null;
@@ -308,7 +311,7 @@ export class ReaderEventService {
       const viewportX = iframeRect.left + event.clientX;
       const viewportY = iframeRect.top + event.clientY;
 
-      if (this.handleWordTap(doc, event.clientX, event.clientY)) {
+      if (this.handleWordTap(doc, event.clientX, event.clientY, viewportX)) {
         return;
       }
 
@@ -346,19 +349,32 @@ export class ReaderEventService {
     }, {passive: true});
 
     if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches) {
-      let lastHover = 0;
+      // Coalesce hover work to one call per frame, always with the latest pointer position,
+      // so the highlight lands on the word where the pointer actually stopped.
+      let hoverPoint: { x: number; y: number } | null = null;
+      let hoverFrame: number | null = null;
       track(doc, 'mousemove', ((event: MouseEvent) => {
-        const selection = doc.defaultView?.getSelection();
-        if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+        hoverPoint = {x: event.clientX, y: event.clientY};
+        if (hoverFrame !== null) {
           return;
         }
-        const now = Date.now();
-        if (now - lastHover < this.HOVER_THROTTLE_MS) {
-          return;
-        }
-        lastHover = now;
-        this.handleWordHover(doc, event.clientX, event.clientY);
+        hoverFrame = window.requestAnimationFrame(() => {
+          hoverFrame = null;
+          const point = hoverPoint;
+          hoverPoint = null;
+          const selection = doc.defaultView?.getSelection();
+          if (!point || (selection && !selection.isCollapsed && selection.rangeCount > 0)) {
+            return;
+          }
+          this.handleWordHover(doc, point.x, point.y);
+        });
       }) as EventListener, {passive: true});
+      this.iframeCleanupFns.push(() => {
+        if (hoverFrame !== null) {
+          window.cancelAnimationFrame(hoverFrame);
+          hoverFrame = null;
+        }
+      });
     }
 
     this.injectMobileSelectionStyles(doc);
@@ -485,15 +501,15 @@ export class ReaderEventService {
         const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
         if (!iframe) return;
 
-        if (this.handleWordTap(doc, touch.clientX, touch.clientY)) {
+        const iframeRect = iframe.getBoundingClientRect();
+        const viewportX = iframeRect.left + touch.clientX;
+
+        if (this.handleWordTap(doc, touch.clientX, touch.clientY, viewportX)) {
           this.isTextSelectionInProgress = false;
           return;
         }
 
         this.viewCallbacks?.clearWordPreview?.();
-
-        const iframeRect = iframe.getBoundingClientRect();
-        const viewportX = iframeRect.left + touch.clientX;
 
         window.postMessage({
           type: 'iframe-click',
@@ -611,12 +627,21 @@ export class ReaderEventService {
     return linkUrl;
   }
 
-  private handleWordTap(doc: Document, x: number, y: number): boolean {
+  private handleWordTap(doc: Document, x: number, y: number, viewportX: number): boolean {
     const onWordTap = this.viewCallbacks?.onWordTap;
     if (!onWordTap) {
       return false;
     }
-    return onWordTap(doc, x, y, this.sectionIndex(doc));
+    return onWordTap(doc, x, y, this.sectionIndex(doc), !this.isPageTurnZone(viewportX));
+  }
+
+  private isPageTurnZone(viewportX: number): boolean {
+    if (!this.view || !(this.viewCallbacks?.isTapToTurnEnabled?.() ?? true)) {
+      return false;
+    }
+    const viewRect = this.view.getBoundingClientRect();
+    const x = viewportX - viewRect.left;
+    return x < viewRect.width * this.LEFT_ZONE_PERCENT || x > viewRect.width * this.RIGHT_ZONE_PERCENT;
   }
 
   private handleWordHover(doc: Document, x: number, y: number): void {

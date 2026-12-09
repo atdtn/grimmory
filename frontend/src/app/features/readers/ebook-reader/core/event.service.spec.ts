@@ -332,7 +332,7 @@ describe('ReaderEventService', () => {
     expect(emittedEvents.at(-1)?.type).toBe('middle-single-tap');
   });
 
-  it('highlights a tapped word instead of turning the page when tap-to-turn is enabled', () => {
+  it('highlights a translated word in a page-turn zone without starting new translations there', () => {
     getContents.mockReturnValue([{index: 7, doc}]);
     tapToTurnEnabled = true;
     wordTapHandled = true;
@@ -340,7 +340,7 @@ describe('ReaderEventService', () => {
 
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
-    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7, false);
     expect(clearWordPreview).not.toHaveBeenCalled();
     expect(postMessageSpy).not.toHaveBeenCalled();
   });
@@ -353,7 +353,7 @@ describe('ReaderEventService', () => {
 
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
-    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7, false);
     expect(clearWordPreview).toHaveBeenCalled();
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
   });
@@ -366,7 +366,7 @@ describe('ReaderEventService', () => {
 
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
-    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7, true);
     expect(clearWordPreview).not.toHaveBeenCalled();
     expect(postMessageSpy).not.toHaveBeenCalled();
   });
@@ -378,7 +378,31 @@ describe('ReaderEventService', () => {
 
     doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 30, clientY: 40}));
 
-    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7);
+    expect(onWordTap).toHaveBeenCalledWith(doc, 30, 40, 7, true);
+    expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
+  });
+
+  it('allows starting a translation from the middle zone while tap-to-turn is enabled', () => {
+    getContents.mockReturnValue([{index: 7, doc}]);
+    tapToTurnEnabled = true;
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    // iframe starts at x=120 and the view at x=20 with width 600, so x=300 is the middle zone.
+    doc.body.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: 200, clientY: 40}));
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 200, 40, 7, true);
+  });
+
+  it('marks a right-zone touch tap as navigation while tap-to-turn is enabled', () => {
+    getContents.mockReturnValue([{index: 5, doc}]);
+    tapToTurnEnabled = true;
+    privateService.touchStartX = 400;
+    privateService.touchStartY = 90;
+    privateService.touchStartTime = Date.now() - 100;
+
+    privateService.handleTouchEnd(createTouchEvent('touchend', [{clientX: 400, clientY: 92}]), doc);
+
+    expect(onWordTap).toHaveBeenCalledWith(doc, 400, 92, 5, false);
     expect(postMessageSpy).toHaveBeenCalledWith(expect.objectContaining({type: 'iframe-click'}), '*');
   });
 
@@ -393,7 +417,7 @@ describe('ReaderEventService', () => {
     const tap = createTouchEvent('touchend', [{clientX: 122, clientY: 92}]);
     privateService.handleTouchEnd(tap, doc);
 
-    expect(onWordTap).toHaveBeenCalledWith(doc, 122, 92, 5);
+    expect(onWordTap).toHaveBeenCalledWith(doc, 122, 92, 5, true);
     expect(postMessageSpy).not.toHaveBeenCalled();
   });
 
@@ -424,19 +448,46 @@ describe('ReaderEventService', () => {
     expect(emittedEvents.filter(event => event.type === 'text-selected')).toHaveLength(0);
   });
 
-  it('throttles pointer hover highlighting', () => {
+  it('coalesces pointer hover to one call per frame with the latest position', () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      frames.push(callback);
+      return frames.length;
+    });
     getContents.mockReturnValue([{index: 3, doc}]);
     view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
-    vi.setSystemTime(new Date('2026-03-27T03:30:05Z'));
 
     doc.body.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, clientX: 10, clientY: 20}));
     doc.body.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, clientX: 12, clientY: 22}));
-    expect(onWordHover).toHaveBeenCalledTimes(1);
+    expect(onWordHover).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
 
-    vi.setSystemTime(new Date('2026-03-27T03:30:05.100Z'));
+    frames.shift()!(0);
+    expect(onWordHover).toHaveBeenCalledTimes(1);
+    expect(onWordHover).toHaveBeenLastCalledWith(doc, 12, 22, 3);
+
     doc.body.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, clientX: 14, clientY: 24}));
+    frames.shift()!(16);
     expect(onWordHover).toHaveBeenCalledTimes(2);
     expect(onWordHover).toHaveBeenLastCalledWith(doc, 14, 24, 3);
+    raf.mockRestore();
+  });
+
+  it('skips the hover frame while text is selected', () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      frames.push(callback);
+      return frames.length;
+    });
+    getContents.mockReturnValue([{index: 3, doc}]);
+    view.dispatchEvent(new CustomEvent('load', {detail: {doc}}));
+
+    doc.body.dispatchEvent(new MouseEvent('mousemove', {bubbles: true, clientX: 10, clientY: 20}));
+    installSelection(doc, {...defaultSelection, isCollapsed: false, rangeCount: 1});
+    frames.shift()!(0);
+
+    expect(onWordHover).not.toHaveBeenCalled();
+    raf.mockRestore();
   });
 
   it('clears only the preview when a wheel scroll starts', () => {

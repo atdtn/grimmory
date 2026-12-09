@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it} from 'vitest';
-import {extractParagraphs, rangeForOffsets, TRANSLATION_BLOCK_CLASS} from './paragraph-text.util';
+import {extractParagraphs, paragraphContext, rangeForOffsets, TRANSLATION_BLOCK_CLASS} from './paragraph-text.util';
 
 describe('paragraph-text.util', () => {
   let doc: Document;
@@ -87,5 +87,50 @@ describe('paragraph-text.util', () => {
     const [paragraph] = extractParagraphs(doc);
 
     expect(rangeForOffsets(paragraph, 5, 10)).toBeNull();
+  });
+
+  describe('paragraphContext', () => {
+    it('joins the nearest non-empty paragraphs around the element', () => {
+      doc.body.innerHTML = `
+        <h2>Chapter</h2>
+        <p>Anna opened the door.</p>
+        <p>  </p>
+        <p id="target">She left.</p>
+        <p>Nobody followed her.</p>
+        <p>Far away.</p>
+      `;
+
+      const target = doc.getElementById('target') as HTMLElement;
+
+      expect(paragraphContext(target)).toBe('Anna opened the door.\nNobody followed her.');
+    });
+
+    it('ignores inserted translations and nested wrappers', () => {
+      doc.body.innerHTML = `
+        <blockquote><p>Before <span class="${TRANSLATION_BLOCK_CLASS}">Перевод</span></p></blockquote>
+        <p id="target">Middle</p>
+      `;
+
+      expect(paragraphContext(doc.getElementById('target') as HTMLElement)).toBe('Before');
+    });
+
+    it('trims long neighbours to whole words within the budget', () => {
+      doc.body.innerHTML = `
+        <p>alpha beta gamma delta</p>
+        <p id="target">Middle</p>
+        <p>one two three four</p>
+      `;
+
+      const context = paragraphContext(doc.getElementById('target') as HTMLElement, 23);
+
+      expect(context).toBe('gamma delta\none two');
+      expect(context.length).toBeLessThanOrEqual(23);
+    });
+
+    it('returns an empty string for an element outside the paragraph list', () => {
+      doc.body.innerHTML = '<div id="target">Loose text</div>';
+
+      expect(paragraphContext(doc.getElementById('target') as HTMLElement)).toBe('');
+    });
   });
 });

@@ -4,7 +4,7 @@ import {MessageService} from '@openng/optimus-ui/api';
 import {TranslocoService} from '@jsverse/transloco';
 import {TranslationApiService} from './translation-api.service';
 import {TranslatedParagraph, TranslationDomService} from './translation-dom.service';
-import {ParagraphExtraction} from './paragraph-text.util';
+import {ParagraphExtraction, paragraphContext} from './paragraph-text.util';
 import {isLikelyTargetLanguage} from './language.util';
 import {ReaderStateService} from '../../state/reader-state.service';
 
@@ -118,7 +118,10 @@ export class ChapterTranslationService {
     };
     this.pending = pending;
 
-    pending.subscription = this.api.translate(this.bookId, this.bookFileId, [extraction.text], true).subscribe({
+    pending.subscription = this.api.translate(this.bookId, this.bookFileId, [extraction.text], {
+      align: true,
+      context: paragraphContext(element),
+    }).subscribe({
       next: response => {
         if (!this.isCurrent(pending)) {
           this.settleStale(pending);

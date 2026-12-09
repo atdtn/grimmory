@@ -55,7 +55,7 @@ class DeepLClientTest {
                         {"translations": [{"detected_source_language": "EN", "text": "Привет"}]}
                         """, MediaType.APPLICATION_JSON));
 
-        DeepLResponse response = client.translate("abc:fx", List.of("Hello"), "EN", "RU", false);
+        DeepLResponse response = client.translate("abc:fx", List.of("Hello"), "EN", "RU", false, null);
 
         assertEquals(1, response.getTranslations().size());
         assertEquals("Привет", response.getTranslations().getFirst().getText());
@@ -75,7 +75,23 @@ class DeepLClientTest {
                         {"translations": [{"detected_source_language": "EN", "text": "<x id=\\"0\\">Привет</x>"}]}
                         """, MediaType.APPLICATION_JSON));
 
-        client.translate("pro-key", List.of("<x id=\"0\">Hello</x>"), "EN", "RU", true);
+        client.translate("pro-key", List.of("<x id=\"0\">Hello</x>"), "EN", "RU", true, null);
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Should forward surrounding text as DeepL context")
+    void translate_withContext_shouldSendContext() {
+        server.expect(requestTo("https://api-free.deepl.com/v2/translate"))
+                .andExpect(content().json("""
+                        {"text": ["She left."], "target_lang": "RU", "context": "Anna opened the door."}
+                        """))
+                .andRespond(withSuccess("""
+                        {"translations": [{"detected_source_language": "EN", "text": "Она ушла."}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        client.translate("abc:fx", List.of("She left."), null, "RU", false, "Anna opened the door.");
 
         server.verify();
     }
@@ -87,7 +103,7 @@ class DeepLClientTest {
                 .andRespond(withException(new java.io.IOException("connection reset")));
 
         APIException thrown = assertThrows(APIException.class,
-                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false));
+                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false, null));
 
         assertEquals(500, thrown.getStatus().value());
         assertTrue(thrown.getMessage().contains("unreachable"));
@@ -100,7 +116,7 @@ class DeepLClientTest {
                         .body("Quota exceeded"));
 
         APIException thrown = assertThrows(APIException.class,
-                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false));
+                () -> client.translate("abc:fx", List.of("Hello"), "EN", "RU", false, null));
 
         assertEquals(400, thrown.getStatus().value());
         assertTrue(thrown.getMessage().contains("quota"));
