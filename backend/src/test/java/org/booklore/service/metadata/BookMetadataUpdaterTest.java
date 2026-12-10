@@ -929,6 +929,8 @@ class BookMetadataUpdaterTest {
                     .litresIdLocked(true).litresRatingLocked(true).litresReviewCountLocked(true)
                     .build();
             MetadataUpdateContext context = buildContext(newMeta, MetadataReplaceMode.REPLACE_ALL);
+            // Lock flags are only persisted for user edits.
+            context.setUserEdit(true);
 
             try (MockedStatic<MetadataChangeDetector> mcd = mockStatic(MetadataChangeDetector.class)) {
                 mockSettingsAndChangeDetector(mcd, true, true);
@@ -950,6 +952,8 @@ class BookMetadataUpdaterTest {
                     .fantasyWorldsReviewCountLocked(true)
                     .build();
             MetadataUpdateContext context = buildContext(newMeta, MetadataReplaceMode.REPLACE_ALL);
+            // Lock flags are only persisted for user edits.
+            context.setUserEdit(true);
 
             try (MockedStatic<MetadataChangeDetector> mcd = mockStatic(MetadataChangeDetector.class)) {
                 mockSettingsAndChangeDetector(mcd, true, true);
@@ -970,6 +974,8 @@ class BookMetadataUpdaterTest {
                     .litnetIdLocked(true).litnetRatingLocked(true).litnetReviewCountLocked(true)
                     .build();
             MetadataUpdateContext context = buildContext(newMeta, MetadataReplaceMode.REPLACE_ALL);
+            // Lock flags are only persisted for user edits.
+            context.setUserEdit(true);
 
             try (MockedStatic<MetadataChangeDetector> mcd = mockStatic(MetadataChangeDetector.class)) {
                 mockSettingsAndChangeDetector(mcd, true, true);
@@ -990,6 +996,8 @@ class BookMetadataUpdaterTest {
                     .labirintIdLocked(true).labirintRatingLocked(true).labirintReviewCountLocked(true)
                     .build();
             MetadataUpdateContext context = buildContext(newMeta, MetadataReplaceMode.REPLACE_ALL);
+            // Lock flags are only persisted for user edits.
+            context.setUserEdit(true);
 
             try (MockedStatic<MetadataChangeDetector> mcd = mockStatic(MetadataChangeDetector.class)) {
                 mockSettingsAndChangeDetector(mcd, true, true);
