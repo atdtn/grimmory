@@ -18,14 +18,18 @@ import org.mockito.quality.Strictness;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +38,10 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class Fb2TopParserTest {
+
+    private static final String NGINX_FORBIDDEN =
+            "<html><head><title>403 Forbidden</title></head><body><center><h1>403 Forbidden</h1></center>"
+                    + "<hr><center>nginx</center></body></html>";
 
     @Mock
     private AppSettingService appSettingService;
@@ -430,6 +438,68 @@ class Fb2TopParserTest {
 
         assertThat(result).isNull();
         verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void fetchMetadata_stopsOnForbiddenAndPausesProvider() throws Exception {
+        mockSettings(true);
+        HttpResponse<String> forbidden = response(403, NGINX_FORBIDDEN, Map.of());
+        when(httpClient.<String>send(any(HttpRequest.class), any())).thenReturn(forbidden);
+        FetchMetadataRequest request = FetchMetadataRequest.builder()
+                .title("Империя Тигвердов. Память пепла").author("Тереза Тур").build();
+
+        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
+        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
+        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+
+        // One request reveals the ban; no retries, no other query variants,
+        // and nothing more until the pause ends.
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void fetchMetadata_stopsOnConnectTimeoutAndPausesProvider() throws Exception {
+        mockSettings(true);
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenThrow(new HttpConnectTimeoutException("HTTP connect timed out"));
+        FetchMetadataRequest request = FetchMetadataRequest.builder()
+                .title("Империя Тигвердов. Память пепла").author("Тереза Тур").build();
+
+        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
+        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
+
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void fetchDetailedMetadata_resumesAfterPause() throws Exception {
+        mockSettings(true);
+        AtomicLong now = new AtomicLong(1_000_000L);
+        parser = new Fb2TopParser(appSettingService, httpClient, 0L, now::get);
+        HttpResponse<String> forbidden = response(403, NGINX_FORBIDDEN, Map.of());
+        HttpResponse<String> ok = response(200, detailMasterHtml, Map.of());
+        when(httpClient.<String>send(any(HttpRequest.class), any())).thenReturn(forbidden, ok);
+
+        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+        now.addAndGet(Duration.ofMinutes(29).toMillis());
+        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+
+        now.addAndGet(Duration.ofMinutes(2).toMillis());
+        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNotNull();
+        verify(httpClient, times(2)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void fetchDetailedMetadata_retriesReadTimeout() throws Exception {
+        mockSettings(true);
+        HttpResponse<String> ok = response(200, detailMasterHtml, Map.of());
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenThrow(new HttpTimeoutException("request timed out"))
+                .thenReturn(ok);
+
+        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNotNull();
+        verify(httpClient, times(2)).send(any(HttpRequest.class), any());
     }
 
     @Test
