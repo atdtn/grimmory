@@ -33,7 +33,11 @@
     "on": "Be",
     "off": "Ki",
     "moreActionsFor": "Több müvelet ehhez: {{ label }}",
-    "dialogLoadError": "Hiba lépett fel a párbeszédablak betöltésekor. Kérlek próbáld újra."
+    "dialogLoadError": "Hiba lépett fel a párbeszédablak betöltésekor. Kérlek próbáld újra.",
+    "commandFailed": "",
+    "serverUnreachable": "",
+    "metadata": "Metaadat",
+    "openInNewTab": ""
   },
   "auth": {
     "oidc": {
@@ -492,22 +496,6 @@
         "shelf": "",
         "magicShelf": "Varázspolc",
         "default": "Könyveskocsi"
-      },
-      "sortFields": {
-        "title": "Cím",
-        "addedOn": "Hozzáadás Dátuma",
-        "author": "Szerző",
-        "authorSurnameVorname": "Szerző (családnév)",
-        "seriesName": "Sorozat Neve",
-        "seriesNumber": "Sorozat Száma",
-        "personalRating": "Személyes Értékelés",
-        "publisher": "Kiadó",
-        "publishedDate": "Kiadás Dátuma",
-        "lastReadTime": "Utoljára Olvasott",
-        "readStatus": "Olvasás Állapota",
-        "dateFinished": "Befejezés Dátuma",
-        "readingProgress": "Olvasás Előrehaladottsága",
-        "pageCount": "Oldalak"
       },
       "sortDirections": {
         "asc": "Emelkedő",
@@ -2249,8 +2237,6 @@
         "metadataUpdated": "",
         "errorSummary": "",
         "metadataUpdateFailed": "",
-        "actionBlockedSummary": "",
-        "fieldLockedDetail": "",
         "metadataLocked": "",
         "allFieldsLocked": "",
         "metadataUnlocked": "",
@@ -2393,15 +2379,6 @@
       "ratingTooltip": "",
       "ratingTooltipNoReviews": "",
       "loadingBookDetails": "",
-      "readStatusUnread": "",
-      "readStatusPaused": "",
-      "readStatusReading": "",
-      "readStatusReReading": "",
-      "readStatusRead": "",
-      "readStatusPartiallyRead": "",
-      "readStatusAbandoned": "",
-      "readStatusWontRead": "",
-      "readStatusUnset": "",
       "menuStreamingReader": "",
       "menuStandardReader": "",
       "menuShelf": "",
@@ -2583,6 +2560,13 @@
       "deleteCannotUndo": "",
       "totalBooksAffected": "",
       "deleting": "",
+      "previousPage": "",
+      "allValues": "",
+      "allValuesExcept": "",
+      "allMatching": "",
+      "allMatchingExcept": "",
+      "mergeSplitAllDescription": "",
+      "deleteAllWarning": "",
       "tabs": {
         "author": "",
         "authors": "",
@@ -2694,13 +2678,6 @@
       "ranobedb": "",
       "audible": "",
       "appleBooks": ""
-    },
-    "providerFields": {
-      "id": "",
-      "rating": "",
-      "reviewCount": "",
-      "asin": "",
-      "hardcoverBookId": ""
     }
   },
   "notebook": {
@@ -2735,98 +2712,31 @@
         "regenCoverMessage": "Biztosan újra szeretnéd generálni a borítókat a kijelölt {{ count }} könyvhöz?",
         "regenCoverHeader": "Borítók újragenerálásának megerősítése",
         "customCoverMessage": "Biztosan szeretnél egyedi borítókat generálni a kijelölt {{ count }} könyvhöz?",
-        "customCoverHeader": "Egyedi borító generálás megerősítése"
-      },
-      "toast": {
-        "regenCoverStartedSummary": "Borító újragenerálás elindítva",
-        "regenCoverStartedDetail": "Borítók újragenerálása {{ count }} könyv számára. Frissítsd az oldalt miután végeztünk.",
-        "customCoverStartedSummary": "Egyedi borító generálás elindítva",
-        "customCoverStartedDetail": "Egyedi borító generálása {{ count }} könyv számára.",
-        "failedSummary": "Sikertelen",
-        "regenCoverFailedDetail": "Nem tudtuk elindítani a borítók újragenerálását.",
-        "customCoverFailedDetail": "Nem tudtuk elindítani az egyedi borító generálást."
-      },
-      "loading": {
-        "deleting": "{{ count }} könyv törlése..."
+        "customCoverHeader": "Egyedi borító generálás megerősítése",
+        "resetGrimmoryMessage": "",
+        "resetKOReaderMessage": "",
+        "resetHeader": ""
       },
       "labels": {
         "allBooks": "Minden könyv",
+        "collapseSeries": "",
         "unshelvedBooks": "Polc nélküli könyvek"
       }
     },
     "card": {
       "book": {
         "physical": "",
+        "seriesBookCount": "",
+        "seriesBooksCount": "",
         "unknownTitle": ""
       },
       "aria": {
         "bookMenu": "",
         "coverAlt": ""
       },
-      "menu": {
-        "assignShelf": "Polcra helyezés",
-        "viewDetails": "Részletek megtekintése",
-        "download": "Letöltés",
-        "delete": "Törlés",
-        "emailBook": "Küldés emailben",
-        "quickSend": "Gyors küldés",
-        "customSend": "Egyedi küldés",
-        "metadata": "Metaadat",
-        "searchMetadata": "Metaadat keresése",
-        "autoFetch": "Auto lehívás",
-        "customFetch": "Egyedi lehívás",
-        "regenerateCover": "Borító újragenerálása (fájl)",
-        "generateCustomCover": "Egyedi borító generálása",
-        "moreActions": "További lehetőségek",
-        "organizeFile": "Fájl rendszerezése",
-        "readStatus": "Olvasás állapota",
-        "resetGrimmoryProgress": "Grimmory előrehaladás nullázása",
-        "resetKOReaderProgress": "KOReader előrehaladás nullázása",
-        "book": "Könyv",
-        "loading": "Betöltés..."
-      },
-      "confirm": {
-        "deleteBookMessage": "Biztosan ki szeretnéd törölni a következőt: \"{{ title }}\"?\n\nEzzel eltávolítod a könyv fájlt a fájlrendszeredből.\n\nEz a művelet nem vonható vissza.",
-        "deleteBookHeader": "Törlés megerősítése",
-        "deleteFileMessage": "Biztosan törölni akarod ezt a további fájlt is: \"{{ fileName }}\"?",
-        "deleteFileHeader": "Fájl törlésének megerősítése",
-        "largeFileMessage": "Ez a fájl nagyobb mint 25MB. Egyes email szolgáltatók elutasítják a nagy csatolmányokat.\n\nMindenképpen el szeretnéd küldeni?",
-        "largeFileHeader": "Figyelmeztetés: nagyméretű fájl",
-        "sendAnyway": "Elküldés mindenképp"
-      },
       "toast": {
-        "quickSendSuccessDetail": "A köny küldése ütemezésre került.",
-        "quickSendErrorDetail": "Egy hiba történt a köny küldése közben.",
-        "deleteFileSuccessDetail": "A másodlagos fájl \"{{ fileName }}\" törlése sikeres",
-        "deleteFileErrorDetail": "A másodlagos fájl törlése sikertelen: {{ error }}",
-        "readStatusUpdatedSummary": "Olvasási előrehaladás frissítve",
-        "readStatusUpdatedDetail": "Megjelölve mint \"{{ label }}\"",
-        "readStatusFailedSummary": "",
-        "readStatusFailedDetail": "",
-        "progressResetSummary": "",
-        "progressResetGrimmoryDetail": "",
-        "progressResetKOReaderDetail": "",
-        "progressResetFailedSummary": "",
-        "progressResetGrimmoryFailedDetail": "",
-        "progressResetKOReaderFailedDetail": "",
         "coverRegenSuccessSummary": "",
-        "coverRegenSuccessDetail": "",
-        "coverRegenFailedDetail": "",
-        "customCoverSuccessSummary": "",
-        "customCoverSuccessDetail": "",
-        "customCoverFailedDetail": ""
-      },
-      "alt": {
-        "cover": "",
-        "titleTooltip": "",
-        "seriesCollapsed": "",
-        "viewSeriesInfo": "",
-        "viewDetails": "",
-        "readBook": "",
-        "playAudiobook": "",
-        "bookMenu": "",
-        "continueReading": "",
-        "readStatusMenu": ""
+        "customCoverSuccessSummary": ""
       }
     },
     "row": {
@@ -2835,14 +2745,12 @@
     },
     "menu": {
       "label": "",
-      "openInNewTab": "",
       "addToShelf": "",
       "markAs": "",
       "send": "",
       "quickSend": "Gyors küldés",
       "customSend": "Egyedi küldés",
       "download": "Letöltés",
-      "metadata": "Metaadat",
       "editMetadata": "",
       "fetchMetadata": "",
       "fetchMetadataWithOptions": "",
@@ -2888,6 +2796,10 @@
       "grid": "",
       "table": ""
     },
+    "cardDetail": {
+      "label": "",
+      "none": ""
+    },
     "notes": {
       "confirm": {
         "deleteMessage": "",
@@ -2927,82 +2839,7 @@
         "uploadFailedSummary": "",
         "uploadFailedDetail": "",
         "fieldLockFailedSummary": "",
-        "fieldLockFailedDetail": "",
-        "filesAttachedSummary": "",
-        "filesAttachedDetail": "",
-        "attachmentFailedSummary": "",
-        "attachmentFailedDetail": ""
-      }
-    },
-    "menuService": {
-      "menu": {
-        "autoFetchMetadata": "",
-        "customFetchMetadata": "",
-        "bulkMetadataEditor": "",
-        "multiBookMetadataEditor": "",
-        "regenerateCovers": "",
-        "generateCustomCovers": "",
-        "updateReadStatus": "",
-        "setAgeRating": "",
-        "clearAgeRating": "",
-        "setContentRating": "",
-        "clearContentRating": "",
-        "removeFromAllShelves": "",
-        "resetGrimmoryProgress": "",
-        "resetKOReaderProgress": ""
-      },
-      "confirm": {
-        "readStatusMessage": "",
-        "readStatusHeader": "",
-        "ageRatingMessage": "",
-        "ageRatingHeader": "",
-        "clearAgeRatingMessage": "",
-        "clearAgeRatingHeader": "",
-        "contentRatingMessage": "",
-        "contentRatingHeader": "",
-        "clearContentRatingMessage": "",
-        "clearContentRatingHeader": "",
-        "unshelveMessage": "",
-        "unshelveHeader": "",
-        "resetGrimmoryMessage": "",
-        "resetKOReaderMessage": "",
-        "resetHeader": ""
-      },
-      "toast": {
-        "readStatusUpdatedSummary": "",
-        "readStatusUpdatedDetail": "",
-        "updateFailedSummary": "",
-        "readStatusFailedDetail": "",
-        "ageRatingUpdatedSummary": "",
-        "ageRatingUpdatedDetail": "",
-        "ageRatingFailedDetail": "",
-        "ageRatingClearedSummary": "",
-        "ageRatingClearedDetail": "",
-        "clearAgeRatingFailedDetail": "",
-        "contentRatingUpdatedSummary": "",
-        "contentRatingUpdatedDetail": "",
-        "contentRatingFailedDetail": "",
-        "contentRatingClearedSummary": "",
-        "contentRatingClearedDetail": "",
-        "clearContentRatingFailedDetail": "",
-        "noBooksOnShelvesDetail": "",
-        "unshelveSuccessDetail": "",
-        "unshelveFailedDetail": "",
-        "progressResetSummary": "",
-        "grimmoryProgressResetDetail": "",
-        "koreaderProgressResetDetail": "",
-        "failedSummary": "",
-        "progressResetFailedDetail": ""
-      },
-      "loading": {
-        "updatingReadStatus": "",
-        "settingAgeRating": "",
-        "clearingAgeRating": "",
-        "settingContentRating": "",
-        "clearingContentRating": "",
-        "removingFromShelves": "",
-        "resettingGrimmoryProgress": "",
-        "resettingKOReaderProgress": ""
+        "fieldLockFailedDetail": ""
       }
     },
     "shelfMenuService": {
@@ -3265,7 +3102,13 @@
         "1000plus": ""
       },
       "ageRating": {
-        "allAges": ""
+        "allAges": "",
+        "6plus": "",
+        "10plus": "",
+        "13plus": "",
+        "16plus": "",
+        "18plus": "",
+        "21plus": ""
       },
       "contentRating": {
         "everyone": "",
@@ -3358,9 +3201,6 @@
         "failedDetail": ""
       }
     },
-    "sorting": {
-      "saveAsDefault": ""
-    },
     "fileAttacher": {
       "title": "",
       "titleBulk": "",
@@ -3386,7 +3226,6 @@
     },
     "searcher": {
       "placeholder": "",
-      "clearSearch": "",
       "bookCoverAlt": "",
       "byPrefix": "",
       "noResults": "",
@@ -3433,7 +3272,6 @@
       "showMore": "",
       "noBooksFound": "",
       "booksInSeries": "",
-      "selected": "",
       "loadingSeriesDetails": "",
       "completionOwned": "",
       "missingBooks": "",
@@ -3453,27 +3291,6 @@
         "formats": "",
         "totalAudioDuration": "",
         "owned": ""
-      },
-      "status": {
-        "unread": "",
-        "reading": "",
-        "reReading": "",
-        "read": "",
-        "partiallyRead": "",
-        "paused": "",
-        "abandoned": "",
-        "wontRead": "",
-        "unset": ""
-      },
-      "tooltip": {
-        "metadataActions": "",
-        "assignToShelf": "",
-        "lockUnlockMetadata": "",
-        "organizeFiles": "",
-        "moreActions": "További lehetőségek",
-        "selectAll": "",
-        "deselectAll": "",
-        "deleteSelected": ""
       }
     },
     "duplicateMerger": {
@@ -3503,6 +3320,7 @@
       "helpText": "",
       "groupLabel": "",
       "fileCount": "",
+      "currentPath": "",
       "reason": {
         "ISBN": "",
         "EXTERNAL_ID": "",
@@ -3517,8 +3335,6 @@
       "toast": {
         "scanFailedSummary": "",
         "scanFailedDetail": "",
-        "mergeSuccessSummary": "",
-        "mergeSuccessDetail": "",
         "mergeFailedSummary": "",
         "mergeFailedDetail": "",
         "mergePartialDetail": ""
@@ -3527,6 +3343,7 @@
     "fields": {
       "random": "",
       "title": "",
+      "subtitle": "",
       "author": "",
       "authorSurname": "",
       "genre": "",
@@ -3569,7 +3386,63 @@
       "comicCreator": "",
       "lubimyczytacRating": "",
       "audibleReviewCount": "",
-      "audibleRating": ""
+      "audibleRating": "",
+      "applebooksRating": "",
+      "applebooksReviewCount": "",
+      "openlibraryId": "",
+      "asin": "",
+      "goodreadsId": "",
+      "googleId": "",
+      "hardcoverId": "",
+      "hardcoverBookId": "",
+      "comicvineId": "",
+      "doubanId": "",
+      "doubanRating": "",
+      "doubanReviewCount": "",
+      "lubimyczytacId": "",
+      "ranobedbId": "",
+      "audibleId": "",
+      "applebooksId": "",
+      "seriesTotal": "",
+      "isbn10": "",
+      "isbn13": "",
+      "description": "",
+      "abridged": "",
+      "cover": "",
+      "audiobookCover": "",
+      "reviews": "",
+      "comicIssueNumber": "",
+      "comicVolume": "",
+      "comicVolumeNumber": "",
+      "comicStoryArc": "",
+      "comicStoryArcNumber": "",
+      "comicAlternateSeries": "",
+      "comicAlternateIssue": "",
+      "comicImprint": "",
+      "comicFormat": "",
+      "comicReadingDirection": "",
+      "comicWebLink": "",
+      "comicBlackAndWhite": "",
+      "comicManga": "",
+      "comicPenciller": "",
+      "comicInker": "",
+      "comicColorist": "",
+      "comicLetterer": "",
+      "comicCoverArtist": "",
+      "comicEditor": "",
+      "comicNotes": ""
+    },
+    "fieldGroups": {
+      "core": "",
+      "series": "",
+      "publishing": "",
+      "categorization": "",
+      "audiobook": "",
+      "comicDetails": "",
+      "comicCreators": "",
+      "comicUniverse": "",
+      "providers": "",
+      "reviews": ""
     }
   },
   "readerAudiobook": {
@@ -4060,6 +3933,52 @@
       "saveFailed": ""
     }
   },
+  "stats": {
+    "card": {
+      "loading": "",
+      "noData": "",
+      "loadError": ""
+    },
+    "sizeKey": "",
+    "heatmapLess": "",
+    "heatmapMore": "",
+    "config": {
+      "title": "",
+      "resetOrder": "",
+      "addChart": "",
+      "moveChartEarlier": "",
+      "moveChartLater": "",
+      "removeChart": "",
+      "chartMoved": "",
+      "done": ""
+    },
+    "filter": {
+      "allYears": "",
+      "selectYear": "",
+      "allMonths": "",
+      "selectMonth": "",
+      "allDays": "",
+      "selectDay": "",
+      "week": "",
+      "previousWeek": "",
+      "nextWeek": "",
+      "kindSelectorLabel": "",
+      "measureSelectorLabel": "",
+      "dataTypes": {
+        "authors": "",
+        "genres": "",
+        "series": "",
+        "publishers": "",
+        "tags": "",
+        "moods": ""
+      },
+      "measures": {
+        "books": "",
+        "read": "",
+        "rating": ""
+      }
+    }
+  },
   "statsLibrary": {
     "main": {
       "title": "",
@@ -4070,31 +3989,62 @@
       "bookFormats": "",
       "languages": "",
       "metadataScore": "",
-      "publicationTimeline": ""
+      "pageCount": "",
+      "publicationTimeline": "",
+      "topItems": ""
     },
     "bookFormats": {
-      "title": ""
+      "title": "",
+      "unknown": ""
     },
     "languages": {
-      "title": ""
+      "title": "",
+      "other": "",
+      "unknown": ""
     },
     "metadataScore": {
-      "title": ""
+      "title": "",
+      "excellent": "",
+      "good": "",
+      "fair": "",
+      "poor": "",
+      "veryPoor": "",
+      "averageLabel": ""
     },
     "pageCount": {
+      "title": "",
       "tooltipTitle": "",
       "axisPageCount": "",
       "axisBooks": ""
     },
     "publicationTimeline": {
       "title": "",
+      "chartLabel": "",
       "axisNumberOfBooks": "",
       "insightOldest": "",
       "insightNewest": "",
-      "booksCount": ""
+      "insightMostBooks": "",
+      "booksCount": "",
+      "bookCount": "",
+      "insightNoYear": "",
+      "insightNoYearDetail": "",
+      "decadeLabel": "",
+      "decadePre1900": "",
+      "axisDecade": ""
     },
     "topItems": {
-      "axisNumberOfBooks": ""
+      "axisNumberOfBooks": "",
+      "axisAverageRating": "",
+      "averageRating": "",
+      "readStatus": {
+        "other": ""
+      },
+      "title": "",
+      "chartLabels": {
+        "books": "",
+        "read": "",
+        "rating": ""
+      }
     },
     "libraryFilter": {
       "allLibraries": ""
@@ -4106,39 +4056,70 @@
       "titleBarTitle": ""
     },
     "chartNames": {
+      "sessionActivity": "",
       "favoriteDays": "",
       "sessionTimeline": "",
+      "booksFinished": "",
+      "personalRating": "",
+      "readStatus": "",
+      "readingByGenre": "",
       "readingClock": "",
-      "bookFlow": ""
+      "daysToFinish": "",
+      "readingDropOff": "",
+      "ratingsByLength": "",
+      "ratingComparison": "",
+      "seriesProgress": "",
+      "readingDna": "",
+      "readingHabits": "",
+      "bookFlow": "",
+      "ratingsByDecade": "",
+      "booksAddedVsFinished": ""
     },
     "sessionActivity": {
       "title": "",
       "currentStreak": "",
       "longestStreak": "",
       "totalDays": "",
-      "readingSessions": ""
+      "readingSessions": "",
+      "dayCount": "",
+      "daysCount": ""
     },
     "sessionTimeline": {
       "title": "",
-      "readingSession": ""
+      "readingSession": "",
+      "tooltipTime": "",
+      "tooltipDuration": "",
+      "tooltipFormat": "",
+      "truncated": ""
     },
     "readingByGenre": {
       "title": "",
       "axisGenres": "",
-      "readingTime": ""
+      "readingTime": "",
+      "pageInfo": ""
     },
     "favoriteDays": {
       "title": "",
-      "axisDayOfWeek": ""
+      "chartLabel": "",
+      "allTime": "",
+      "axisDayOfWeek": "",
+      "averagePerDay": "",
+      "daysCounted": ""
     },
     "personalRating": {
+      "title": "",
+      "chartLabel": "",
       "axisPersonalRating": "",
       "axisNumberOfBooks": "",
       "tooltipTitle": ""
     },
-    "readStatus": {},
+    "readStatus": {
+      "title": ""
+    },
     "readingDna": {
+      "title": "",
       "tooltipPersonality": "",
+      "tooltipScore": "",
       "traits": {
         "adventurous": "",
         "perfectionist": "",
@@ -4193,7 +4174,9 @@
       }
     },
     "readingHabits": {
+      "title": "",
       "tooltipHabit": "",
+      "tooltipScore": "",
       "habits": {
         "consistency": "",
         "multitasking": "",
@@ -4239,25 +4222,71 @@
           "low": "",
           "mid": "",
           "high": ""
+        },
+        "momentum": {
+          "low": "",
+          "mid": "",
+          "high": ""
         }
       }
     },
-    "booksFinished": {},
+    "booksFinished": {
+      "title": "",
+      "chartLabel": "",
+      "booksFinished": "",
+      "pagesFinished": "",
+      "thisYear": "",
+      "thisYearDetail": "",
+      "bestMonth": "",
+      "bookCount": "",
+      "booksCount": ""
+    },
     "booksAddedVsFinished": {
+      "title": "",
+      "chartLabel": "",
+      "markerYearAgo": "",
       "axisMonth": "",
       "axisCumulativeBooks": "",
       "legendBooksAdded": "",
       "legendBooksFinished": "",
-      "insightCurrentBacklog": ""
+      "insightCurrentBacklog": "",
+      "legendBacklog": "",
+      "insightLastTwelveMonths": "",
+      "insightLastTwelveMonthsDetail": "",
+      "insightMostAdded": ""
     },
-    "ratingComparison": {},
+    "ratingComparison": {
+      "title": "",
+      "description": "",
+      "chartLabel": "",
+      "axisOtherReaders": "",
+      "axisPersonalRating": "",
+      "books": "",
+      "rateHigher": "",
+      "rateLower": "",
+      "averageLabel": "",
+      "averageHigher": "",
+      "averageLower": "",
+      "averageSame": "",
+      "averageSameDetail": "",
+      "higher": "",
+      "same": "",
+      "sameDetail": "",
+      "lower": "",
+      "bookCount": "",
+      "booksCount": ""
+    },
     "seriesProgress": {
+      "title": "",
       "seriesBreakdown": "",
       "ofTotal": "",
       "searchSeries": "",
+      "allStatus": "",
       "inProgress": "",
       "completed": "",
       "notStarted": "",
+      "statusFilterLabel": "",
+      "sortLabel": "",
       "sortByProgress": "",
       "sortByRating": "",
       "sortByBooks": "",
@@ -4271,29 +4300,111 @@
       "unread": "",
       "next": "",
       "noMatchingSearch": "",
-      "pageInfo": ""
+      "pageInfo": "",
+      "chartLabel": "",
+      "averageProgress": "",
+      "acrossSeries": "",
+      "axisNumberOfBooks": "",
+      "axisSeries": "",
+      "readOfBooks": "",
+      "personalRating": "",
+      "personalRatingValue": ""
+    },
+    "daysToFinish": {
+      "title": "",
+      "chartLabel": "",
+      "axisTimeToFinish": "",
+      "axisNumberOfBooks": "",
+      "underAWeek": "",
+      "oneToTwoWeeks": "",
+      "twoToFourWeeks": "",
+      "oneToTwoMonths": "",
+      "twoToThreeMonths": "",
+      "threeMonthsOrMore": "",
+      "books": "",
+      "untitled": "",
+      "andMore": "",
+      "booksFinished": "",
+      "withSessions": "",
+      "median": "",
+      "quickest": "",
+      "longest": ""
     },
     "readingDropOff": {
+      "title": "",
+      "description": "",
+      "chartLabel": "",
       "completionRate": "",
+      "stoppedBooks": "",
+      "stoppedBook": "",
+      "booksRemaining": "",
+      "axisProgress": "",
+      "axisBooksRemaining": "",
       "tooltipProgress": ""
     },
     "readingClock": {
       "title": "",
-      "peakHour": ""
+      "chartLabel": "",
+      "everyDay": "",
+      "allTime": "",
+      "peakHour": "",
+      "readingTime": ""
     },
     "ratingsByLength": {
+      "title": "",
+      "chartLabel": "",
+      "bestLength": "",
       "axisPageCount": "",
-      "axisPersonalRating": ""
+      "axisPersonalRating": "",
+      "averageRating": "",
+      "pageCount": "",
+      "books": "",
+      "averageHere": "",
+      "highestAverage": "",
+      "bestLengthDetail": "",
+      "bookCount": "",
+      "booksCount": ""
     },
     "bookFlow": {
       "title": "",
+      "description": "",
+      "chartLabel": "",
       "totalBooks": "",
+      "read": "",
+      "readOfLibrary": "",
+      "readOfLibraryBook": "",
       "colAdded": "",
       "colStatus": "",
-      "colRating": ""
+      "colRating": "",
+      "statusRead": "",
+      "statusReading": "",
+      "statusUnread": "",
+      "statusPaused": "",
+      "statusAbandoned": "",
+      "ratingHigh": "",
+      "ratingMid": "",
+      "ratingLow": "",
+      "ratingUnrated": "",
+      "busiestYear": "",
+      "busiestYearBooks": "",
+      "busiestYearBook": "",
+      "earlierYears": "",
+      "unknownYear": ""
     },
     "ratingsByDecade": {
-      "bestDecade": ""
+      "title": "",
+      "chartLabel": "",
+      "bestDecade": "",
+      "axisDecade": "",
+      "axisPersonalRating": "",
+      "books": "",
+      "averageHere": "",
+      "averageRating": "",
+      "highestAverage": "",
+      "bestDecadeDetail": "",
+      "decadeLabel": "",
+      "bookCount": "",
+      "booksCount": ""
     }
   },
   "magicShelf": {
@@ -4439,24 +4550,6 @@
       "yes": "",
       "no": ""
     },
-    "contentRatings": {
-      "everyone": "",
-      "teen": "",
-      "mature": "",
-      "adult": "",
-      "explicit": ""
-    },
-    "readStatuses": {
-      "unread": "",
-      "reading": "",
-      "reReading": "",
-      "read": "",
-      "partiallyRead": "",
-      "paused": "",
-      "wontRead": "",
-      "abandoned": "",
-      "unset": ""
-    },
     "seriesStatuses": {
       "reading": "",
       "completed": "",
@@ -4578,74 +4671,6 @@
     }
   },
   "authorBrowser": {
-    "pageTitle": "Szerzők",
-    "browseAllAuthors": "Összes szerző megtekintése",
-    "searchPlaceholder": "Keresés szerző neve alapján...",
-    "noAuthorsFound": "Nincs a kereséssel egyező szerző.",
-    "sort": {
-      "name": "Név",
-      "bookCount": "Könyvek száma",
-      "matched": "Összeillő",
-      "recentlyAdded": "Nemrég hozzáadva",
-      "recentlyRead": "Nemrég olvasva",
-      "readingProgress": "Olvasási haladás",
-      "avgRating": "Átlagos értékelés",
-      "photo": "Fotó",
-      "seriesCount": "Sorozatok száma"
-    },
-    "filters": {
-      "all": "Összes",
-      "matchStatus": "Találatok státusza",
-      "matched": "Egyeztetve",
-      "unmatched": "Nincs egyeztetve",
-      "photoStatus": "Fotó státusza",
-      "hasPhoto": "Van fotó",
-      "noPhoto": "Nincs fotó",
-      "readStatus": "Olvasás státusza",
-      "allRead": "Összes elolvasva",
-      "someRead": "Néhány elolvasva",
-      "inProgress": "Folyamatban",
-      "unread": "Olvasatlan",
-      "bookCount": "Könyvek száma",
-      "library": "Könyvtár",
-      "genre": "Műfaj",
-      "reset": "Szűrők alaphelyzetbe állítása"
-    },
-    "footer": {
-      "selected": "kiválasztva",
-      "autoMatch": "Automatikus egyezetetés kiválasztva",
-      "deleteSelected": "Kiválasztottak törlése",
-      "selectAll": "Össze kiválasztása",
-      "deselectAll": "Összes kiválasztás megszüntetése"
-    },
-    "toast": {
-      "deleteSuccessSummary": "Szerző törölve",
-      "deleteSuccessDetail": "A szerző törlése sikeres.",
-      "deleteFailedSummary": "Sikertelen törlés",
-      "deleteFailedDetail": "A szerző törlése sikertelen.",
-      "autoMatchSuccessSummary": "Automatikus egyeztetés kész",
-      "autoMatchSuccessDetail": "A kiválasztott szerzők sikeresen egyeztetve.",
-      "autoMatchFailedSummary": "Automatikus egyeztetés sikertelen",
-      "autoMatchFailedDetail": "A szerzők automatikus egyeztetése sikertelen.",
-      "quickMatchSuccessSummary": "Gyors egyeztetés kész",
-      "quickMatchSuccessDetail": "A szerzőt sikeresen egyeztettük.",
-      "quickMatchFailedSummary": "Gyors egyeztetés sikertelen",
-      "quickMatchFailedDetail": "Nem sikerült a szerző gyors egyeztetése.",
-      "deleteSelectedSuccessSummary": "Szerzők törölve",
-      "deleteSelectedSuccessDetail": "A kiválasztott szerzők sikeresen törölve."
-    },
-    "card": {
-      "matched": "Egyeztetve",
-      "quickMatch": "Gyors egyeztetés",
-      "book": "könyv",
-      "books": "könyvek",
-      "menu": {
-        "viewAuthor": "Szerző megtekintése",
-        "editAuthor": "Szerző szerkesztése",
-        "quickMatch": "Gyors egyeztetés",
-        "deleteAuthor": "Szerző törlése"
-      }
-    },
     "editor": {
       "nameLabel": "Név",
       "asinLabel": "",
@@ -4662,11 +4687,8 @@
       "toast": {
         "successSummary": "Szerző frissítve",
         "successDetail": "A szerző adatai sikeresen frissítve.",
-        "errorSummary": "Frissítés sikertelen",
-        "errorDetail": "Nem sikerült frissíteni a szerző adatait.",
         "photoUploadedSummary": "Fotó feltöltve",
-        "photoUploadedDetail": "Szerző fotója sikeresen feltöltésre került.",
-        "photoUploadErrorDetail": "Nem sikerült feltölteni a szerző fotóját."
+        "photoUploadedDetail": "Szerző fotója sikeresen feltöltésre került."
       }
     },
     "detail": {
@@ -4712,9 +4734,7 @@
         "searchFailedSummary": "Keresés sikertelen",
         "searchFailedDetail": "Nem sikerült szerző metaadatokat találni.",
         "matchSuccessSummary": "Szerző egyeztetve",
-        "matchSuccessDetail": "Szersző metaadatai sikeresen frissítve.",
-        "matchFailedSummary": "Egyeztetés sikertelen",
-        "matchFailedDetail": "Nem sikerült szerzőt egyeztetni külső metaadatokkal."
+        "matchSuccessDetail": "Szersző metaadatai sikeresen frissítve."
       }
     }
   },
@@ -4731,7 +4751,8 @@
       "apply": "",
       "moveUp": "",
       "moveDown": "",
-      "flipDirection": ""
+      "flipDirection": "",
+      "saveAsDefault": ""
     },
     "chips": {
       "removeSearch": "",
@@ -4740,12 +4761,15 @@
     "rail": {
       "searchValues": "",
       "searchFields": "",
+      "searchAuthors": "",
+      "clearSearch": "",
       "searchScope": {
         "allBooks": "",
         "library": "",
         "shelf": "",
         "magicShelf": "",
         "unshelved": "",
+        "authors": "",
         "dashboardRow": ""
       },
       "noMatches": "",
@@ -4801,29 +4825,47 @@
       "lockUnlockMetadata": "Metaadatok zárolása / feloldása"
     },
     "filterPage": {
-      "show": ""
+      "show": "",
+      "showAuthors": ""
+    },
+    "author": {
+      "empty": "",
+      "filteredEmpty": "",
+      "loadError": "",
+      "pageError": ""
     }
   },
-  "stats": {
-    "config": {
-      "title": "",
-      "resetOrder": ""
+  "author": {
+    "card": {
+      "book": "",
+      "books": "",
+      "select": "",
+      "photoAlt": "",
+      "menu": ""
     },
-    "filter": {
-      "allYears": "",
-      "selectYear": "",
-      "allMonths": "",
-      "selectMonth": "",
-      "week": "",
-      "previousWeek": "",
-      "nextWeek": "",
-      "dataTypes": {
-        "authors": "",
-        "series": "",
-        "publishers": "",
-        "tags": "",
-        "moods": ""
-      }
+    "bulk": {
+      "autoMatch": "",
+      "autoMatchResult": "",
+      "deleteHeader": "",
+      "deleteMessage": ""
+    },
+    "menu": {
+      "label": "",
+      "quickMatch": "Gyors egyeztetés",
+      "deleteMessage": ""
+    },
+    "fields": {
+      "name": "Név",
+      "surname": "",
+      "bookCount": "Könyvek száma",
+      "seriesCount": "Sorozatok száma",
+      "hasPhoto": "Fotó",
+      "hasAsin": "",
+      "hasDescription": ""
+    },
+    "quickMatch": {
+      "successSummary": "Gyors egyeztetés kész",
+      "successDetail": "A szerzőt sikeresen egyeztettük."
     }
   }
 }

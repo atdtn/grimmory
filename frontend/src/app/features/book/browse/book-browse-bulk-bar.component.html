@@ -16,15 +16,17 @@
       [appMenuTriggerFor]="bulkShelfMenuHost.menu()">
       <svg lucideBookmark aria-hidden="true"></svg>
     </app-button>
-    <app-button
-      appBrowseBulkActionsItem="markAs"
-      variant="ghost"
-      size="md"
-      [disabled]="isResolving()"
-      [label]="'book.menu.markAs' | transloco"
-      [appMenuTriggerFor]="bulkMarkAsMenu">
-      <svg lucideCheck aria-hidden="true"></svg>
-    </app-button>
+    @if (bulkPermissions().canResetReadStatus) {
+      <app-button
+        appBrowseBulkActionsItem="markAs"
+        variant="ghost"
+        size="md"
+        [disabled]="isResolving()"
+        [label]="'book.menu.markAs' | transloco"
+        [appMenuTriggerFor]="bulkMarkAsMenu">
+        <svg lucideCheck aria-hidden="true"></svg>
+      </app-button>
+    }
     @if (bulkPermissions().canEditMetadata) {
       <app-button
         appBrowseBulkActionsItem="edit"
@@ -42,12 +44,12 @@
         variant="ghost"
         size="md"
         [disabled]="isResolving()"
-        [label]="'book.menu.metadata' | transloco"
+        [label]="'common.metadata' | transloco"
         [appMenuTriggerFor]="bulkMetadataMenu">
         <svg lucideDatabase aria-hidden="true"></svg>
       </app-button>
     }
-    @if (actionPermissions().canDeleteBook) {
+    @if (bulkPermissions().canDeleteBook) {
       <span appBrowseBulkActionsItem="delete" appBrowseBulkActionsTrailing class="flex items-center gap-1">
         <app-browse-bulk-actions-divider />
         <app-button
@@ -84,7 +86,7 @@
     <app-menu-item value="edit-one-by-one" [disabled]="isResolving()" (selected)="commands.editOneByOne()">{{ 'browse.bulk.editOneByOne' | transloco }}</app-menu-item>
   </app-menu>
 
-  <app-menu #bulkMetadataMenu [ariaLabel]="'book.menu.metadata' | transloco">
+  <app-menu #bulkMetadataMenu [ariaLabel]="'common.metadata' | transloco">
     @if (bulkPermissions().canAutoFetchMetadata) {
       <app-menu-item value="fetch-metadata" [disabled]="isResolving()" (selected)="commands.fetchMetadata()">{{ 'book.menu.fetchMetadata' | transloco }}</app-menu-item>
     }
@@ -108,20 +110,20 @@
     @if (overflowed().has('addToShelf')) {
       <app-menu-item value="add-to-shelf" [disabled]="isResolving()" [submenu]="bulkShelfMenuHost.ariaMenu()">{{ 'book.menu.addToShelf' | transloco }}</app-menu-item>
     }
-    @if (overflowed().has('markAs')) {
+    @if (bulkPermissions().canResetReadStatus && overflowed().has('markAs')) {
       <app-menu-item value="mark-as" [disabled]="isResolving()" [submenu]="bulkMarkAsMenu.menu">{{ 'book.menu.markAs' | transloco }}</app-menu-item>
     }
     @if (overflowed().has('edit')) {
       <app-menu-item value="edit" [disabled]="isResolving()" [submenu]="bulkEditMenu.menu">{{ 'common.edit' | transloco }}</app-menu-item>
     }
     @if (overflowed().has('metadata')) {
-      <app-menu-item value="metadata" [disabled]="isResolving()" [submenu]="bulkMetadataMenu.menu">{{ 'book.menu.metadata' | transloco }}</app-menu-item>
+      <app-menu-item value="metadata" [disabled]="isResolving()" [submenu]="bulkMetadataMenu.menu">{{ 'common.metadata' | transloco }}</app-menu-item>
     }
     <app-menu-separator [class]="autoSeparatorClass" />
-    @if (actionPermissions().canResetGrimmoryProgress) {
+    @if (bulkPermissions().canResetGrimmoryProgress) {
       <app-menu-item value="reset-grimmory-progress" [disabled]="isResolving()" (selected)="commands.resetProgress('GRIMMORY')">{{ 'book.menu.resetGrimmoryProgress' | transloco }}</app-menu-item>
     }
-    @if (actionPermissions().canResetKoreaderProgress) {
+    @if (bulkPermissions().canResetKoreaderProgress) {
       <app-menu-item value="reset-koreader-progress" [disabled]="isResolving()" (selected)="commands.resetProgress('KOREADER')">{{ 'book.menu.resetKoreaderProgress' | transloco }}</app-menu-item>
     }
     <app-menu-separator [class]="autoSeparatorClass" />
