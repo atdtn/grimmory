@@ -3,11 +3,11 @@ import {Button} from '@openng/optimus-ui/button';
 import {DecimalPipe} from '@angular/common';
 import {BookService} from '../../../../book/service/book.service';
 import {BookFileService} from '../../../../book/service/book-file.service';
-import {Rating, RatingRateEvent} from '@openng/optimus-ui/rating';
 import {FormsModule} from '@angular/forms';
 import {Book, BookFile, BookMetadata, BookType, ComicMetadata, FileInfo, ReadStatus} from '../../../../book/model/book.model';
 import {UrlHelperService} from '../../../../../shared/service/url-helper.service';
 import {CoverComponent} from '../../../../../shared/components/cover/cover.component';
+import {AppRatingComponent} from '../../../../../shared/ui/rating/app-rating.component';
 import {UserService} from '../../../../settings/user-management/user.service';
 import {SplitButton} from '@openng/optimus-ui/splitbutton';
 import {ConfirmationService, MenuItem, MessageService} from '@openng/optimus-ui/api';
@@ -29,19 +29,23 @@ import {LibraryService} from '../../../../book/service/library.service';
 import {TagColor, TagComponent} from '../../../../../shared/components/tag/tag.component';
 import {TaskHelperService} from '../../../../settings/task-management/task-helper.service';
 import {formatRangeToken} from '../../../../../shared/browse/facet-ranges';
+import {BOOK_READ_STATUSES} from '../../../../book/data/book-response.models';
 import {
-  AGE_RATING_OPTIONS,
-  bookMatchScoreRangeToken,
-  CONTENT_RATING_LABELS,
-  PAGE_COUNT_RANGES,
-} from '../../../../book/model/book-value-labels';
+  BOOK_READ_STATUS_LABEL_KEYS,
+  bookAgeRatingLabelKey,
+  bookContentRatingLabelKey,
+  bookReadStatusLabelKey,
+  CLEAR_BOOK_READ_STATUS,
+  findBookMatchScoreBand,
+} from '../../../../book/data/book-values';
 import {BookNavigationService, type ReadOptions} from '../../../../book/service/book-navigation.service';
 import {BookMetadataHostService} from '../../../../../shared/service/book-metadata-host.service';
 import {AppSettingsService} from '../../../../../shared/service/app-settings.service';
 import {LanguageResolverService} from '../../../../../shared/service/language-resolver.service';
 import {DeleteBookFileEvent, DeleteSupplementaryFileEvent, DetachBookFileEvent, DownloadAdditionalFileEvent, DownloadAllFilesEvent, DownloadEvent, MetadataTabsComponent} from './metadata-tabs/metadata-tabs.component';
 import {TranslocoDirective, TranslocoPipe, TranslocoService} from '@jsverse/transloco';
-import {AuthorService} from '../../../../author-browser/service/author.service';
+import {QueryClient} from '@tanstack/angular-query';
+import {AuthorQueryService} from '../../../../author/data/author-query.service';
 import {Dialog} from '@openng/optimus-ui/dialog';
 import {Checkbox} from '@openng/optimus-ui/checkbox';
 import DOMPurify from 'dompurify';
@@ -56,12 +60,22 @@ interface ProviderBadge {
   tooltip: string | undefined;
 }
 
+const PAGE_COUNT_RANGES = [
+  {min: 0, max: 50},
+  {min: 50, max: 100},
+  {min: 100, max: 200},
+  {min: 200, max: 400},
+  {min: 400, max: 600},
+  {min: 600, max: 1000},
+  {min: 1000, max: null},
+] as const;
+
 @Component({
   selector: 'app-metadata-viewer',
   standalone: true,
   templateUrl: './metadata-viewer.component.html',
   styleUrl: './metadata-viewer.component.scss',
-  imports: [Button, Rating, FormsModule, SplitButton, Tooltip, DecimalPipe, ProgressBar, Menu, DatePicker, ProgressSpinner, TieredMenu, TagComponent, MetadataTabsComponent, TranslocoDirective, TranslocoPipe, Dialog, Checkbox, CoverComponent]
+  imports: [Button, AppRatingComponent, FormsModule, SplitButton, Tooltip, DecimalPipe, ProgressBar, Menu, DatePicker, ProgressSpinner, TieredMenu, TagComponent, MetadataTabsComponent, TranslocoDirective, TranslocoPipe, Dialog, Checkbox, CoverComponent]
 })
 export class MetadataViewerComponent implements OnInit, AfterViewChecked {
   private readonly bookService = inject(BookService);
@@ -72,7 +86,8 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
   private readonly messageService = inject(MessageService);
   private readonly bookFileService = inject(BookFileService);
   private readonly taskHelperService = inject(TaskHelperService);
-  private readonly authorService = inject(AuthorService);
+  private readonly authorQueries = inject(AuthorQueryService);
+  private readonly queryClient = inject(QueryClient);
   protected urlHelper = inject(UrlHelperService);
   protected userService = inject(UserService);
   protected languageResolver = inject(LanguageResolverService);
@@ -459,17 +474,10 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
   private detachFileId = 0;
   detachFileName = '';
 
-  readStatusOptions: { value: ReadStatus, labelKey: string }[] = [
-    {value: ReadStatus.UNREAD, labelKey: 'metadata.viewer.readStatusUnread'},
-    {value: ReadStatus.PAUSED, labelKey: 'metadata.viewer.readStatusPaused'},
-    {value: ReadStatus.READING, labelKey: 'metadata.viewer.readStatusReading'},
-    {value: ReadStatus.RE_READING, labelKey: 'metadata.viewer.readStatusReReading'},
-    {value: ReadStatus.READ, labelKey: 'metadata.viewer.readStatusRead'},
-    {value: ReadStatus.PARTIALLY_READ, labelKey: 'metadata.viewer.readStatusPartiallyRead'},
-    {value: ReadStatus.ABANDONED, labelKey: 'metadata.viewer.readStatusAbandoned'},
-    {value: ReadStatus.WONT_READ, labelKey: 'metadata.viewer.readStatusWontRead'},
-    {value: ReadStatus.UNSET, labelKey: 'metadata.viewer.readStatusUnset'},
-  ];
+  readStatusOptions = BOOK_READ_STATUSES.map(status => ({
+    value: ReadStatus[status],
+    labelKey: BOOK_READ_STATUS_LABEL_KEYS[status],
+  }));
   readonly navigationState = this.bookNavigationService.navigationState;
   readonly canNavigatePrevious = this.bookNavigationService.canNavigatePrevious;
   readonly canNavigateNext = this.bookNavigationService.canNavigateNext;
@@ -753,8 +761,12 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
     });
   }
 
-  onPersonalRatingChange(book: Book, {value: personalRating}: RatingRateEvent): void {
-    this.bookService.updatePersonalRating(book.id, personalRating).subscribe({
+  onPersonalRatingChange(book: Book, stars: number): void {
+    if (stars === 0) {
+      this.resetPersonalRating(book);
+      return;
+    }
+    this.bookService.updatePersonalRating(book.id, stars * 2).subscribe({
       next: () => {
         this.messageService.add({
           severity: 'success',
@@ -794,15 +806,15 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
   }
 
   goToAuthorBooks(author: string): void {
-    this.authorService.getAuthorByName(author).subscribe({
-      next: (authorDetails) => {
+    this.queryClient.query(this.authorQueries.byName(author)).then(
+      (authorDetails) => {
         const navigate = () => this.router.navigate(['/author', authorDetails.id]);
         this.navigateAfterDialogClose(() => void navigate());
       },
-      error: () => {
+      () => {
         this.handleMetadataClick('author', author);
       }
-    });
+    );
   }
 
   goToCategory(category: string): void {
@@ -867,15 +879,16 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
   }
 
   goToPageCountRange(pageCount: number): void {
-    const range = PAGE_COUNT_RANGES.find(r => pageCount >= r.min && pageCount < r.max);
-    const token = range && formatRangeToken({min: range.min, max: Number.isFinite(range.max) ? range.max : null});
+    const range = PAGE_COUNT_RANGES.find(r => pageCount >= r.min && (r.max == null || pageCount < r.max));
+    const token = range && formatRangeToken(range);
     if (token) {
       this.handleMetadataClick('page_count', token);
     }
   }
 
   goToMatchScoreRange(score: number): void {
-    const token = bookMatchScoreRangeToken(score);
+    const band = findBookMatchScoreBand(score);
+    const token = band && formatRangeToken(band);
     if (token) {
       this.handleMetadataClick('match_score', token);
     }
@@ -889,15 +902,14 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
     this.handleMetadataClick('content_rating', contentRating);
   }
 
-  getAgeRatingLabel(ageRating: number | null | undefined): string {
-    if (ageRating == null) return '-';
-    const match = AGE_RATING_OPTIONS.find(r => r.id === ageRating);
-    return match?.label ?? `${ageRating}+`;
+  getAgeRatingLabel(ageRating: number): string {
+    const labelKey = bookAgeRatingLabelKey(ageRating);
+    return labelKey ? this.t.translate(labelKey) : String(ageRating);
   }
 
-  getContentRatingLabel(contentRating: string | null | undefined): string {
-    if (!contentRating) return '-';
-    return CONTENT_RATING_LABELS[contentRating] ?? contentRating;
+  getContentRatingLabel(contentRating: string): string {
+    const labelKey = bookContentRatingLabelKey(contentRating);
+    return labelKey ? this.t.translate(labelKey) : contentRating;
   }
 
   private extractYear(dateString: string | null | undefined): string | null {
@@ -1070,37 +1082,6 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
     return `var(--book-type-${type}-color, var(--p-gray-500))`;
   }
 
-  getStarColorScaled(rating?: number | null, maxScale: number = 5): string {
-    if (rating == null) {
-      return 'rgb(203, 213, 225)';
-    }
-    const normalized = rating / maxScale;
-    if (normalized >= 0.9) {
-      return 'rgb(34, 197, 94)';
-    } else if (normalized >= 0.75) {
-      return 'rgb(52, 211, 153)';
-    } else if (normalized >= 0.6) {
-      return 'rgb(234, 179, 8)';
-    } else if (normalized >= 0.4) {
-      return 'rgb(249, 115, 22)';
-    } else {
-      return 'rgb(239, 68, 68)';
-    }
-  }
-
-
-  getMatchScoreColor(score: number): TagColor {
-    if (score >= 0.95) return 'emerald';
-    if (score >= 0.90) return 'green';
-    if (score >= 0.80) return 'lime';
-    if (score >= 0.70) return 'yellow';
-    if (score >= 0.60) return 'amber';
-    if (score >= 0.50) return 'orange';
-    if (score >= 0.40) return 'red';
-    if (score >= 0.30) return 'rose';
-    return 'pink';
-  }
-
   getStatusColor(status: string | null | undefined): TagColor {
     const normalized = status?.toUpperCase() ?? '';
     switch (normalized) {
@@ -1150,9 +1131,8 @@ export class MetadataViewerComponent implements OnInit, AfterViewChecked {
     command: () => this.updateReadStatus(option.value)
   }));
 
-  getStatusLabel(value: string): string {
-    const option = this.readStatusOptions.find(o => o.value === value);
-    return option ? this.t.translate(option.labelKey).toUpperCase() : 'UNSET';
+  getStatusLabel(status: ReadStatus): string {
+    return this.t.translate(bookReadStatusLabelKey(status) ?? BOOK_READ_STATUS_LABEL_KEYS[CLEAR_BOOK_READ_STATUS]);
   }
 
 

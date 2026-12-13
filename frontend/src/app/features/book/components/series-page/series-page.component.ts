@@ -16,8 +16,8 @@ import {AfterViewChecked, ChangeDetectionStrategy, Component, computed, effect, 
 import {UrlHelperService} from '../../../../shared/service/url-helper.service';
 import {LanguageResolverService} from '../../../../shared/service/language-resolver.service';
 import {CoverComponent} from '../../../../shared/components/cover/cover.component';
-import {injectInfiniteQuery, injectQuery} from '@tanstack/angular-query';
-import {AuthorService} from '../../../author-browser/service/author.service';
+import {injectInfiniteQuery, injectQuery, QueryClient} from '@tanstack/angular-query';
+import {AuthorQueryService} from '../../../author/data/author-query.service';
 import {BookQueryService} from '../../data/book-query.service';
 import {type BookPageParams} from '../../data/book-query-params';
 import {type BookSummary} from '../../data/book-response.models';
@@ -27,6 +27,7 @@ import {CoverScalePreferenceService} from '../../../../shared/service/cover-scal
 import {BookCardComponent} from '../cards/book-card.component';
 import {bookCardHeightForWidth} from '../cards/book-card.layout';
 import {BookMenuComponent} from '../book-menu/book-menu.component';
+import {BOOK_READ_STATUS_LABEL_KEYS, bookReadStatusLabelKey, CLEAR_BOOK_READ_STATUS} from '../../data/book-values';
 
 const SERIES_BOOKS_PAGE_SIZE = 60;
 const SERIES_GRID_GAP = 16;
@@ -93,7 +94,8 @@ export class SeriesPageComponent implements AfterViewChecked {
   private readonly router = inject(Router);
   private readonly t = inject(TranslocoService);
   protected urlHelper = inject(UrlHelperService);
-  private readonly authorService = inject(AuthorService);
+  private readonly authorQueries = inject(AuthorQueryService);
+  private readonly queryClient = inject(QueryClient);
   private readonly bookNavigation = inject(BookNavigationService);
   private readonly bookQuery = inject(BookQueryService);
   private readonly coverScale = inject(CoverScalePreferenceService);
@@ -375,14 +377,14 @@ export class SeriesPageComponent implements AfterViewChecked {
   }
 
   goToAuthorBooks(author: string): void {
-    this.authorService.getAuthorByName(author).subscribe({
-      next: (authorDetails) => {
+    this.queryClient.query(this.authorQueries.byName(author)).then(
+      (authorDetails) => {
         this.router.navigate(['/author', authorDetails.id]);
       },
-      error: () => {
+      () => {
         this.navigateToFilteredBooks('author', author);
       }
-    });
+    );
   }
 
   goToCategory(category: string): void {
@@ -417,28 +419,8 @@ export class SeriesPageComponent implements AfterViewChecked {
     this.isExpanded.update(isExpanded => !isExpanded);
   }
 
-  getStatusLabel(value: string | ReadStatus | null | undefined): string {
-    const v = (value ?? '').toString().toUpperCase();
-    switch (v) {
-      case ReadStatus.UNREAD:
-        return this.t.translate('book.seriesPage.status.unread');
-      case ReadStatus.READING:
-        return this.t.translate('book.seriesPage.status.reading');
-      case ReadStatus.RE_READING:
-        return this.t.translate('book.seriesPage.status.reReading');
-      case ReadStatus.READ:
-        return this.t.translate('book.seriesPage.status.read');
-      case ReadStatus.PARTIALLY_READ:
-        return this.t.translate('book.seriesPage.status.partiallyRead');
-      case ReadStatus.PAUSED:
-        return this.t.translate('book.seriesPage.status.paused');
-      case ReadStatus.ABANDONED:
-        return this.t.translate('book.seriesPage.status.abandoned');
-      case ReadStatus.WONT_READ:
-        return this.t.translate('book.seriesPage.status.wontRead');
-      default:
-        return this.t.translate('book.seriesPage.status.unset');
-    }
+  getStatusLabel(status: ReadStatus | undefined): string {
+    return this.t.translate(bookReadStatusLabelKey(status) ?? BOOK_READ_STATUS_LABEL_KEYS[CLEAR_BOOK_READ_STATUS]);
   }
 
   getStatusColor(status: string | ReadStatus | null | undefined): string {

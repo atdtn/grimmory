@@ -5,6 +5,7 @@ import org.booklore.model.MetadataClearFlags;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.ComicMetadata;
 import org.booklore.model.entity.*;
+import org.booklore.model.enums.ComicCreatorRole;
 
 import java.util.*;
 import java.util.function.Function;
@@ -355,95 +356,81 @@ public class MetadataChangeDetector {
                     MetadataClearFlags::isTags, true)
     );
 
-    public static boolean isDifferent(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    public static boolean isDifferent(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         if (clear == null) return true;
         for (FieldDescriptor<?> field : SIMPLE_FIELDS) {
-            if (hasFieldDifference(field, newMeta, existingMeta, clear)) {
+            if (hasFieldDifference(field, newMeta, existingMeta, clear, userEdit)) {
                 return true;
             }
         }
         for (CollectionFieldDescriptor field : COLLECTION_FIELDS) {
-            if (hasCollectionFieldDifference(field, newMeta, existingMeta, clear)) {
+            if (hasCollectionFieldDifference(field, newMeta, existingMeta, clear, userEdit)) {
                 return true;
             }
         }
         if (hasComicMetadataChanges(newMeta, existingMeta)) {
             return true;
         }
-        if (hasComicLockChanges(newMeta, existingMeta)) {
-            return true;
-        }
-        return differsLock(newMeta.getCoverLocked(), existingMeta.getCoverLocked()) || differsLock(newMeta.getAudiobookCoverLocked(), existingMeta.getAudiobookCoverLocked());
-    }
-
-    public static boolean hasValueChanges(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
-        for (FieldDescriptor<?> field : SIMPLE_FIELDS) {
-            if (hasValueDifference(field, newMeta, existingMeta, clear)) {
+        if (userEdit) {
+            if (hasComicLockChanges(newMeta, existingMeta)) {
                 return true;
             }
-        }
-        for (CollectionFieldDescriptor field : COLLECTION_FIELDS) {
-            if (hasCollectionValueDifference(field, newMeta, existingMeta, clear)) {
-                return true;
-            }
-        }
-        if (hasComicMetadataChanges(newMeta, existingMeta)) {
-            return true;
+            return differsLock(newMeta.getCoverLocked(), existingMeta.getCoverLocked()) || differsLock(newMeta.getAudiobookCoverLocked(), existingMeta.getAudiobookCoverLocked());
         }
         return false;
     }
 
-    public static boolean hasValueChangesForFileWrite(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    public static boolean hasValueChangesForFileWrite(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         for (FieldDescriptor<?> field : SIMPLE_FIELDS) {
-            if (field.includedInFileWrite() && hasValueDifference(field, newMeta, existingMeta, clear)) {
+            if (field.includedInFileWrite() && hasValueDifference(field, newMeta, existingMeta, clear, userEdit)) {
                 return true;
             }
         }
         for (CollectionFieldDescriptor field : COLLECTION_FIELDS) {
-            if (field.includedInFileWrite() && hasCollectionValueDifference(field, newMeta, existingMeta, clear)) {
+            if (field.includedInFileWrite() && hasCollectionValueDifference(field, newMeta, existingMeta, clear, userEdit)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static <T> boolean hasFieldDifference(FieldDescriptor<T> field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    private static <T> boolean hasFieldDifference(FieldDescriptor<T> field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         boolean valueChanged = differs(
                 field.shouldClear(clear),
                 field.getNewValue(newMeta),
                 field.getOldValue(existingMeta),
-                field.isUnlocked(existingMeta)
+                userEdit || field.isUnlocked(existingMeta)
         );
-        boolean lockChanged = differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta));
+        boolean lockChanged = userEdit && differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta));
         return valueChanged || lockChanged;
     }
 
-    private static boolean hasCollectionFieldDifference(CollectionFieldDescriptor field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    private static boolean hasCollectionFieldDifference(CollectionFieldDescriptor field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         boolean valueChanged = differs(
                 field.shouldClear(clear),
                 field.getNewValue(newMeta),
                 field.getOldValue(existingMeta),
-                field.isUnlocked(existingMeta)
+                userEdit || field.isUnlocked(existingMeta)
         );
-        boolean lockChanged = differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta));
+        boolean lockChanged = userEdit && differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta));
         return valueChanged || lockChanged;
     }
 
-    private static <T> boolean hasValueDifference(FieldDescriptor<T> field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    private static <T> boolean hasValueDifference(FieldDescriptor<T> field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         return differs(
                 field.shouldClear(clear),
                 field.getNewValue(newMeta),
                 field.getOldValue(existingMeta),
-                field.isUnlocked(existingMeta)
+                userEdit || field.isUnlocked(existingMeta)
         );
     }
 
-    private static boolean hasCollectionValueDifference(CollectionFieldDescriptor field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
+    private static boolean hasCollectionValueDifference(CollectionFieldDescriptor field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear, boolean userEdit) {
         return differs(
                 field.shouldClear(clear),
                 field.getNewValue(newMeta),
                 field.getOldValue(existingMeta),
-                field.isUnlocked(existingMeta)
+                userEdit || field.isUnlocked(existingMeta)
         );
     }
 
@@ -582,23 +569,6 @@ public class MetadataChangeDetector {
                 || differsLock(comicDto.getLocationsLocked(), comicEntity.getLocationsLocked());
     }
 
-    public static boolean hasLockChanges(BookMetadata newMeta, BookMetadataEntity existingMeta) {
-        for (FieldDescriptor<?> field : SIMPLE_FIELDS) {
-            if (differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta))) {
-                return true;
-            }
-        }
-        for (CollectionFieldDescriptor field : COLLECTION_FIELDS) {
-            if (differsLock(field.getNewLock(newMeta), field.getOldLock(existingMeta))) {
-                return true;
-            }
-        }
-        if (differsLock(newMeta.getCoverLocked(), existingMeta.getCoverLocked())) return true;
-        if (differsLock(newMeta.getAudiobookCoverLocked(), existingMeta.getAudiobookCoverLocked())) return true;
-        if (differsLock(newMeta.getReviewsLocked(), existingMeta.getReviewsLocked())) return true;
-        return hasComicLockChanges(newMeta, existingMeta);
-    }
-
     private static boolean hasNonEmptyComicValue(ComicMetadata dto) {
         return !isEffectivelyEmpty(dto.getIssueNumber())
                 || !isEffectivelyEmpty(dto.getVolumeName())
@@ -648,31 +618,19 @@ public class MetadataChangeDetector {
     }
 
     private static boolean hasCreatorChanges(ComicMetadata dto, ComicMetadataEntity entity) {
-        // For creators, we do a simplified comparison based on whether there are any creators in DTO
-        boolean dtoHasCreators = (dto.getPencillers() != null && !dto.getPencillers().isEmpty())
-                || (dto.getInkers() != null && !dto.getInkers().isEmpty())
-                || (dto.getColorists() != null && !dto.getColorists().isEmpty())
-                || (dto.getLetterers() != null && !dto.getLetterers().isEmpty())
-                || (dto.getCoverArtists() != null && !dto.getCoverArtists().isEmpty())
-                || (dto.getEditors() != null && !dto.getEditors().isEmpty());
-
-        boolean entityHasCreators = entity.getCreatorMappings() != null && !entity.getCreatorMappings().isEmpty();
-
-        // If both have no creators, no change
-        if (!dtoHasCreators && !entityHasCreators) return false;
-
-        // If one has creators and other doesn't, there's a change
-        if (dtoHasCreators != entityHasCreators) return true;
-
-        // Both have creators - compare counts as a basic check
-        int dtoCount = countNonNull(dto.getPencillers()) + countNonNull(dto.getInkers())
-                + countNonNull(dto.getColorists()) + countNonNull(dto.getLetterers())
-                + countNonNull(dto.getCoverArtists()) + countNonNull(dto.getEditors());
-
-        return dtoCount != entity.getCreatorMappings().size();
+        return !stringSetsEqual(dto.getPencillers(), extractCreatorNames(entity, ComicCreatorRole.PENCILLER))
+                || !stringSetsEqual(dto.getInkers(), extractCreatorNames(entity, ComicCreatorRole.INKER))
+                || !stringSetsEqual(dto.getColorists(), extractCreatorNames(entity, ComicCreatorRole.COLORIST))
+                || !stringSetsEqual(dto.getLetterers(), extractCreatorNames(entity, ComicCreatorRole.LETTERER))
+                || !stringSetsEqual(dto.getCoverArtists(), extractCreatorNames(entity, ComicCreatorRole.COVER_ARTIST))
+                || !stringSetsEqual(dto.getEditors(), extractCreatorNames(entity, ComicCreatorRole.EDITOR));
     }
 
-    private static int countNonNull(Set<String> set) {
-        return set == null ? 0 : set.size();
+    private static Set<String> extractCreatorNames(ComicMetadataEntity entity, ComicCreatorRole role) {
+        if (entity.getCreatorMappings() == null) return Collections.emptySet();
+        return entity.getCreatorMappings().stream()
+                .filter(mapping -> mapping.getRole() == role)
+                .map(mapping -> mapping.getCreator().getName())
+                .collect(Collectors.toSet());
     }
 }
