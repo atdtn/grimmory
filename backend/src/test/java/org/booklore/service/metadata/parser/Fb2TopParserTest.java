@@ -1,5 +1,6 @@
 package org.booklore.service.metadata.parser;
 
+import ch.qos.logback.classic.Level;
 import org.booklore.model.dto.Book;
 import org.booklore.model.dto.BookMetadata;
 import org.booklore.model.dto.request.FetchMetadataRequest;
@@ -7,6 +8,7 @@ import org.booklore.model.dto.settings.AppSettings;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.LogCapture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -440,54 +442,57 @@ class Fb2TopParserTest {
         verify(httpClient, times(1)).send(any(HttpRequest.class), any());
     }
 
+    private static final FetchMetadataRequest SEVERAL_QUERIES = FetchMetadataRequest.builder()
+            .title("Империя Тигвердов. Память пепла").author("Тереза Тур").build();
+
     @Test
-    void fetchMetadata_stopsOnForbiddenAndPausesProvider() throws Exception {
+    void fetchMetadata_givesUpOnThisSearchAfterForbidden() throws Exception {
         mockSettings(true);
         HttpResponse<String> forbidden = response(403, NGINX_FORBIDDEN, Map.of());
         when(httpClient.<String>send(any(HttpRequest.class), any())).thenReturn(forbidden);
-        FetchMetadataRequest request = FetchMetadataRequest.builder()
-                .title("Империя Тигвердов. Память пепла").author("Тереза Тур").build();
 
-        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
-        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
-        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+        assertThat(parser.fetchMetadata(Book.builder().build(), SEVERAL_QUERIES)).isEmpty();
 
-        // One request reveals the ban; no retries, no other query variants,
-        // and nothing more until the pause ends.
+        // No retries and no other query variants.
         verify(httpClient, times(1)).send(any(HttpRequest.class), any());
     }
 
     @Test
-    void fetchMetadata_stopsOnConnectTimeoutAndPausesProvider() throws Exception {
+    void fetchMetadata_triesAgainOnTheNextSearchAfterConnectTimeout() throws Exception {
         mockSettings(true);
         when(httpClient.<String>send(any(HttpRequest.class), any()))
                 .thenThrow(new HttpConnectTimeoutException("HTTP connect timed out"));
-        FetchMetadataRequest request = FetchMetadataRequest.builder()
-                .title("Империя Тигвердов. Память пепла").author("Тереза Тур").build();
 
-        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
-        assertThat(parser.fetchMetadata(Book.builder().build(), request)).isEmpty();
+        assertThat(parser.fetchMetadata(Book.builder().build(), SEVERAL_QUERIES)).isEmpty();
+        assertThat(parser.fetchMetadata(Book.builder().build(), SEVERAL_QUERIES)).isEmpty();
 
-        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+        // One request per search: the first failure does not switch the provider off.
+        verify(httpClient, times(2)).send(any(HttpRequest.class), any());
     }
 
     @Test
-    void fetchDetailedMetadata_resumesAfterPause() throws Exception {
+    void outageIsLoggedFromFirstFailureToRecovery() throws Exception {
         mockSettings(true);
         AtomicLong now = new AtomicLong(1_000_000L);
         parser = new Fb2TopParser(appSettingService, httpClient, 0L, now::get);
-        HttpResponse<String> forbidden = response(403, NGINX_FORBIDDEN, Map.of());
         HttpResponse<String> ok = response(200, detailMasterHtml, Map.of());
-        when(httpClient.<String>send(any(HttpRequest.class), any())).thenReturn(forbidden, ok);
+        when(httpClient.<String>send(any(HttpRequest.class), any()))
+                .thenThrow(new HttpConnectTimeoutException("HTTP connect timed out"))
+                .thenThrow(new HttpConnectTimeoutException("HTTP connect timed out"))
+                .thenReturn(ok);
 
-        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
-        now.addAndGet(Duration.ofMinutes(29).toMillis());
-        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
-        verify(httpClient, times(1)).send(any(HttpRequest.class), any());
+        try (LogCapture logs = new LogCapture(Fb2TopParser.class)) {
+            assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+            now.addAndGet(Duration.ofSeconds(90).toMillis());
+            assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNull();
+            now.addAndGet(Duration.ofSeconds(130).toMillis());
+            assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNotNull();
 
-        now.addAndGet(Duration.ofMinutes(2).toMillis());
-        assertThat(parser.fetchDetailedMetadata("master-i-margarita-66372")).isNotNull();
-        verify(httpClient, times(2)).send(any(HttpRequest.class), any());
+            assertThat(logs.messages(Level.WARN)).containsExactly(
+                    "FB2.top is unavailable: HTTP connect timed out (failure 1, for 0 s, requests in the last 5 min: 1)",
+                    "FB2.top is unavailable: HTTP connect timed out (failure 2, for 90 s, requests in the last 5 min: 2)");
+            assertThat(logs.messages(Level.INFO)).contains("FB2.top answers again after 220 s and 2 failures");
+        }
     }
 
     @Test

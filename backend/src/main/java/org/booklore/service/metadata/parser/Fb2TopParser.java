@@ -7,6 +7,7 @@ import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.dto.settings.MetadataProviderSettings;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.util.LanguageNormalizer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -25,7 +26,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,12 +61,8 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private static final int MAX_HYDRATED_RESULTS = 3;
     private static final long DEFAULT_REQUEST_INTERVAL_MS = 2_000L;
     private static final long MAX_RETRY_DELAY_MS = 30_000L;
-    /**
-     * When the site bans an address it answers 403 from nginx, or drops
-     * connections so they time out. Retrying either only extends the ban and
-     * stalls every other book's search, so requests stop for this long.
-     */
-    private static final Duration BLOCK_PAUSE = Duration.ofMinutes(30);
+    /** Window for the request count written to the log when the site is unavailable. */
+    private static final Duration LOAD_WINDOW = Duration.ofMinutes(5);
     private static final Pattern ITEM_ID_PATTERN =
             Pattern.compile("[a-z0-9][a-z0-9_-]*-\\d+", Pattern.CASE_INSENSITIVE);
     /**
@@ -85,7 +84,21 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     private final LongSupplier clock;
     private final Map<String, String> cookies = new LinkedHashMap<>();
     private long nextRequestAt;
-    private volatile long pausedUntil;
+    /** Start times of the requests sent within {@link #LOAD_WINDOW}. */
+    private final Deque<Long> recentRequests = new ArrayDeque<>();
+    private long unavailableSince;
+    private int failuresInARow;
+
+    /**
+     * The site answered 403 or did not accept the connection. Repeating the
+     * request takes 10 seconds per attempt and holds back the searches for
+     * other books, so the current search ends; the next one tries again.
+     */
+    private static final class SiteUnavailableException extends RuntimeException {
+        SiteUnavailableException(String message) {
+            super(message, null, false, false);
+        }
+    }
 
     @Autowired
     public Fb2TopParser(AppSettingService appSettingService, HttpClient httpClient) {
@@ -141,18 +154,19 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
             }
             return List.of();
         }
-        if (isPaused()) {
-            log.debug("FB2.top is paused after a block, skipping search");
+
+        MatchLog.fetching(log, "FB2.top", title, author, isbn);
+
+        try {
+            return find(title, author);
+        } catch (SiteUnavailableException e) {
+            // Logged where the request failed.
             return List.of();
         }
+    }
 
-        log.info("Fetching FB2.top metadata for book: {}",
-                book != null ? book.getTitle() : title);
-
+    private List<BookMetadata> find(String title, String author) {
         for (String query : buildSearchQueries(title, author)) {
-            if (isPaused()) {
-                return List.of();
-            }
             List<BookMetadata> candidates = search(query).stream()
                     .filter(metadata -> matchesSearch(metadata, title, author))
                     .limit(MAX_RESULTS)
@@ -189,10 +203,17 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
     @Override
     public BookMetadata fetchDetailedMetadata(String providerItemId) {
         String id = trimToNull(providerItemId);
-        if (!isEnabled() || id == null || !ITEM_ID_PATTERN.matcher(id).matches() || isPaused()) {
+        if (!isEnabled() || id == null || !ITEM_ID_PATTERN.matcher(id).matches()) {
             return null;
         }
+        try {
+            return fetchDetails(id);
+        } catch (SiteUnavailableException e) {
+            return null;
+        }
+    }
 
+    private BookMetadata fetchDetails(String id) {
         String url = SITE_BASE + "/" + id;
         String html = getHtml(url);
         if (html == null || html.isBlank()) {
@@ -286,14 +307,19 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
 
     private List<BookMetadata> hydrate(List<BookMetadata> cards) {
         List<BookMetadata> results = new ArrayList<>(cards.size());
+        boolean available = true;
         for (int i = 0; i < cards.size(); i++) {
             BookMetadata card = cards.get(i);
-            if (i < MAX_HYDRATED_RESULTS && card.getFb2TopId() != null) {
-                BookMetadata details = fetchDetailedMetadata(card.getFb2TopId());
-                results.add(details != null ? merge(card, details) : card);
-            } else {
-                results.add(card);
+            BookMetadata details = null;
+            if (available && i < MAX_HYDRATED_RESULTS && card.getFb2TopId() != null) {
+                try {
+                    details = fetchDetails(card.getFb2TopId());
+                } catch (SiteUnavailableException e) {
+                    // What the search cards say is still worth showing.
+                    available = false;
+                }
             }
+            results.add(details != null ? merge(card, details) : card);
         }
         return results;
     }
@@ -527,14 +553,12 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
 
     private synchronized String executeRequest(String url) {
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-            if (isPaused()) {
-                return null;
-            }
             try {
                 if (!waitForRequestInterval()) {
                     return null;
                 }
                 HttpRequest request = buildRequest(url);
+                recordRequest();
                 HttpResponse<String> response;
                 try {
                     response = httpClient.send(
@@ -546,6 +570,10 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 }
                 storeCookies(response);
                 int status = response.statusCode();
+                if (status == 403) {
+                    throw unavailable("answered 403 Forbidden");
+                }
+                recordAvailable();
                 if (status >= 200 && status < 300) {
                     return response.body();
                 }
@@ -557,10 +585,6 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 }
                 if (status == 404) {
                     log.debug("FB2.top resource not found: {}", url);
-                    return null;
-                }
-                if (status == 403) {
-                    pause("answered 403 Forbidden");
                     return null;
                 }
                 if (isRetryable(status) && attempt < MAX_RETRIES) {
@@ -576,8 +600,7 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
                 return null;
             } catch (IOException e) {
                 if (e instanceof HttpConnectTimeoutException || e instanceof ConnectException) {
-                    pause("is unreachable (" + e.getMessage() + ")");
-                    return null;
+                    throw unavailable(e.getMessage());
                 }
                 if (attempt < MAX_RETRIES) {
                     log.warn("FB2.top request failed (attempt {}/{}): {}", attempt, MAX_RETRIES, e.getMessage());
@@ -658,14 +681,31 @@ public class Fb2TopParser implements BookParser, DetailedMetadataProvider {
         return status == 429 || status >= 500;
     }
 
-    private boolean isPaused() {
-        return clock.getAsLong() < pausedUntil;
+    private void recordRequest() {
+        long now = clock.getAsLong();
+        recentRequests.addLast(now);
+        while (now - recentRequests.getFirst() > LOAD_WINDOW.toMillis()) {
+            recentRequests.removeFirst();
+        }
     }
 
-    private void pause(String reason) {
-        pausedUntil = clock.getAsLong() + BLOCK_PAUSE.toMillis();
-        log.warn("FB2.top {}: the site has probably blocked this server's IP address. "
-                + "Pausing FB2.top requests for {} minutes.", reason, BLOCK_PAUSE.toMinutes());
+    private SiteUnavailableException unavailable(String reason) {
+        long now = clock.getAsLong();
+        if (failuresInARow++ == 0) {
+            unavailableSince = now;
+        }
+        log.warn("FB2.top is unavailable: {} (failure {}, for {} s, requests in the last {} min: {})",
+                reason, failuresInARow, (now - unavailableSince) / 1000,
+                LOAD_WINDOW.toMinutes(), recentRequests.size());
+        return new SiteUnavailableException(reason);
+    }
+
+    private void recordAvailable() {
+        if (failuresInARow > 0) {
+            log.info("FB2.top answers again after {} s and {} failures",
+                    (clock.getAsLong() - unavailableSince) / 1000, failuresInARow);
+            failuresInARow = 0;
+        }
     }
 
     private boolean applyChallengeCookies(String body) {

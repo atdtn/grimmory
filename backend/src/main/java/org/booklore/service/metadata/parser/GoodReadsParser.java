@@ -12,6 +12,7 @@ import org.booklore.model.dto.BookReview;
 import org.booklore.model.dto.request.FetchMetadataRequest;
 import org.booklore.model.enums.MetadataProvider;
 import org.booklore.service.appsettings.AppSettingService;
+import org.booklore.service.metadata.match.MatchLog;
 import org.booklore.util.BookUtils;
 import org.booklore.util.LanguageNormalizer;
 import lombok.AllArgsConstructor;
@@ -33,7 +34,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -47,9 +47,8 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private static final String EXTERNAL_URL_TEMPLATE = "https://www.goodreads.com/book/show/{id}";
     private static final String GRAPHQL_ENDPOINT = "https://kxbwmqov6jgg3daaamb744ycu4.appsync-api.us-east-1.amazonaws.com/graphql";
     private static final String API_KEY = "da2-qadjawzt4vafhfci5we3sf65pe";
-    private static final String GRAPHQL_QUERY = """
-            query getBookPageData($legacyBookId: Int!) {
-                getBookByLegacyId(legacyId: $legacyBookId) {
+    /** What is read for one book; see {@link #buildBooksQuery}. */
+    private static final String BOOK_FIELDS = """
                     title
                     description
                     imageUrl
@@ -83,12 +82,16 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                             }
                         }
                     }
-                }
-            }
-            """;
+                    """;
     private static final String BASE_AUTOCOMPLETE_URL = "https://www.goodreads.com/book/auto_complete?format=json&q=";
     private static final String BASE_ISBN_URL = "https://www.goodreads.com/book/isbn/";
-    private static final Pattern PATTERN_PATH_GOODREADS_ID = Pattern.compile("^/book/show/([0-9]+)[^/]+$");
+    /**
+     * "/book/show/105180940-nasledie-zvezdnogo-drakona-otbor", "/book/show/41817486.A_Clockwork_Orange"
+     * and "/book/show/20341995": the ISBN redirect often has no slug, and the
+     * slug must not take the last digit of the ID.
+     */
+    private static final Pattern PATTERN_PATH_GOODREADS_ID = Pattern.compile("^/book/show/([0-9]+)(?:[-.][^/]*)?$");
+    private static final Pattern CYRILLIC = Pattern.compile("\\p{IsCyrillic}");
     private static final int COUNT_DETAILED_METADATA_TO_GET = 3;
 
     private final HttpClient httpClient;
@@ -98,7 +101,18 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
     private record TitleInfo(String title, String subtitle) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record GoodreadsAutocompleteEntry(String bookId) {}
+    private record GoodreadsAutocompleteEntry(String bookId, String workId, String title,
+                                              GoodreadsAutocompleteAuthor author, Integer ratingsCount) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record GoodreadsAutocompleteAuthor(String name) {}
+
+    /** Goodreads refused the details request; asking again at once is refused as well. */
+    private static final class RequestLimitException extends RuntimeException {
+        RequestLimitException(String message) {
+            super(message, null, false, false);
+        }
+    }
 
     private Optional<MetadataProviderSettings.Goodreads> getSettings() {
         var appSettings = appSettingService.getAppSettings();
@@ -131,6 +145,9 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                     return metadata;
                 }
                 log.warn("GoodReads: Failed to parse details for existing ID: {}, falling back to search", existingGoodreadsId);
+            } catch (RequestLimitException e) {
+                log.warn("GoodReads: {}", e.getMessage());
+                return null;
             } catch (Exception e) {
                 log.warn("GoodReads: Error fetching existing ID {}: {}, falling back to search", existingGoodreadsId, e.getMessage());
             }
@@ -162,45 +179,21 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
         return fetchMetadataStream(book, fetchMetadataRequest).collectList().block();
     }
 
+    /**
+     * Finds the candidates first and then reads them all with one details
+     * request: Goodreads refuses details after about six requests in five
+     * minutes, so a request per candidate used up the limit in two searches.
+     */
     @Override
     public Flux<BookMetadata> fetchMetadataStream(Book book, FetchMetadataRequest fetchMetadataRequest) {
         return Flux.create(sink -> {
             try {
-                String isbn = ParserUtils.cleanIsbn(fetchMetadataRequest.getIsbn());
-                if (isbn != null && !isbn.isBlank()) {
-                    try {
-                        String legacyId = resolveIsbn(isbn);
-                        BookMetadata metadata = fetchAndParseBook(legacyId);
-                        if (metadata != null) {
-                            sink.next(metadata);
-                        }
-                    } catch (Exception e) {
-                        log.warn("GoodReads: ISBN lookup failed: {}, falling back to title search", e.getMessage());
-                    }
+                for (BookMetadata metadata : findBooks(book, fetchMetadataRequest)) {
+                    sink.next(metadata);
                 }
-
-                List<String> searchResultIds = fetchSearchResults(book, fetchMetadataRequest).stream()
-                        .limit(COUNT_DETAILED_METADATA_TO_GET)
-                        .toList();
-
-                for (String goodreadsId : searchResultIds) {
-                    if (sink.isCancelled()) {
-                        return;
-                    }
-                    log.info("GoodReads: Fetching metadata for: Goodreads ID {}", goodreadsId);
-                    try {
-                        BookMetadata metadata = fetchAndParseBook(goodreadsId);
-                        if (metadata != null) {
-                            sink.next(metadata);
-                        }
-                        Thread.sleep(ThreadLocalRandom.current().nextLong(500, 1501));
-                    } catch (InterruptedException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        log.error("Error fetching metadata for book: {}", goodreadsId, e);
-                    }
-                }
-
+                sink.complete();
+            } catch (RequestLimitException e) {
+                log.warn("GoodReads: {}", e.getMessage());
                 sink.complete();
             } catch (Exception e) {
                 sink.error(e);
@@ -208,12 +201,108 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
         });
     }
 
-    private BookMetadata fetchAndParseBook(String goodreadsId) {
-        JsonNode bookNode = fetchBookFromGraphql(goodreadsId);
-        if (bookNode == null) {
+    private List<BookMetadata> findBooks(Book book, FetchMetadataRequest request) throws InterruptedException {
+        boolean hasTitle = GoodreadsCandidateSelector.hasTitle(request);
+        String isbn = ParserUtils.cleanIsbn(request.getIsbn());
+        String isbnId = findIdByIsbn(isbn);
+
+        Set<String> ids = new LinkedHashSet<>();
+        if (isbnId != null) {
+            ids.add(isbnId);
+        }
+        if (hasTitle) {
+            ids.addAll(selectTitleCandidates(request, Set.copyOf(ids)));
+        } else {
+            fetchSearchResults(book, request).stream().limit(COUNT_DETAILED_METADATA_TO_GET).forEach(ids::add);
+        }
+
+        List<BookMetadata> accepted = new ArrayList<>();
+        fetchAndParseBooks(ids).forEach((id, metadata) -> {
+            boolean matches;
+            if (id.equals(isbnId)) {
+                matches = GoodreadsCandidateSelector.acceptIsbnResult(request, isbn, metadata);
+            } else if (hasTitle) {
+                matches = GoodreadsCandidateSelector.acceptHydrated(request, metadata);
+            } else {
+                matches = true;
+            }
+            if (matches) {
+                if (hasTitle) {
+                    GoodreadsCandidateSelector.restoreFullTitle(request, metadata);
+                }
+                accepted.add(metadata);
+            }
+        });
+        if (hasTitle && isCyrillic(request.getTitle())) {
+            // For some Russian ISBNs Goodreads only has an edition with a
+            // romanized title ("Garpiya v Akademii"). A refresh takes the first result.
+            accepted.sort(Comparator.comparing(metadata -> !isCyrillic(metadata.getTitle())));
+        }
+        MatchLog.results(log, "GoodReads", request, accepted);
+        return accepted;
+    }
+
+    private static boolean isCyrillic(String text) {
+        return text != null && CYRILLIC.matcher(text).find();
+    }
+
+    /** The Goodreads ID for an ISBN, or null when there is none. */
+    private String findIdByIsbn(String isbn) {
+        if (isbn == null || isbn.isBlank()) {
             return null;
         }
-        return parseBookDetails(bookNode, goodreadsId);
+        if (!MetadataSearchUtils.isValidIsbn(isbn)) {
+            log.info("GoodReads: ignoring ISBN {} with a wrong check digit", isbn);
+            return null;
+        }
+        try {
+            String id = resolveIsbn(isbn);
+            if (id == null) {
+                log.info("GoodReads: ISBN {} not found", isbn);
+            }
+            return id;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            log.warn("GoodReads: ISBN lookup failed: {}, falling back to title search", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * IDs of the search entries that look like the requested book. The search
+     * answer has title and author, so others are dropped without a details request.
+     */
+    private List<String> selectTitleCandidates(FetchMetadataRequest request, Set<String> exclude)
+            throws InterruptedException {
+        for (String query : GoodreadsCandidateSelector.searchQueries(request.getTitle(), request.getAuthor())) {
+            List<GoodreadsCandidateSelector.Candidate> candidates = search(query).stream()
+                    .map(entry -> new GoodreadsCandidateSelector.Candidate(entry.bookId(), entry.workId(), entry.title(),
+                            entry.author() == null ? null : entry.author().name(), entry.ratingsCount()))
+                    .toList();
+            List<String> ids = GoodreadsCandidateSelector.pick(request, candidates, exclude, COUNT_DETAILED_METADATA_TO_GET);
+            if (!ids.isEmpty() || candidates.stream().anyMatch(candidate -> exclude.contains(candidate.bookId()))) {
+                return ids;
+            }
+        }
+        return List.of();
+    }
+
+    private BookMetadata fetchAndParseBook(String goodreadsId) {
+        return fetchAndParseBooks(List.of(goodreadsId)).get(goodreadsId);
+    }
+
+    /** The books that were found, by ID, in the order of {@code goodreadsIds}. */
+    private Map<String, BookMetadata> fetchAndParseBooks(Collection<String> goodreadsIds) {
+        Map<String, BookMetadata> books = new LinkedHashMap<>();
+        fetchBooksFromGraphql(goodreadsIds).forEach((id, node) -> {
+            BookMetadata metadata = parseBookDetails(node, id);
+            if (metadata != null) {
+                books.put(id, metadata);
+            }
+        });
+        return books;
     }
 
     private String resolveIsbn(String isbn) throws IOException, InterruptedException {
@@ -233,22 +322,45 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
         return id;
     }
 
-    private JsonNode fetchBookFromGraphql(String goodreadsId) {
-        try {
-            int legacyBookId = Integer.parseInt(goodreadsId);
+    /** One query for {@code count} books, aliased {@code book0}, {@code book1}, … */
+    private static String buildBooksQuery(int count) {
+        StringBuilder variables = new StringBuilder();
+        StringBuilder books = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            variables.append(i == 0 ? "" : ", ").append("$id").append(i).append(": Int!");
+            books.append("book").append(i).append(": getBookByLegacyId(legacyId: $id").append(i).append(") {\n")
+                    .append(BOOK_FIELDS).append("}\n");
+        }
+        return "query getBookPageData(" + variables + ") {\n" + books + "}";
+    }
 
-            ObjectNode payload = objectMapper.createObjectNode()
-                    .put("operationName", "getBookPageData")
-                    .set("variables", objectMapper.createObjectNode().put("legacyBookId", legacyBookId))
-                    .put("query", GRAPHQL_QUERY);
-            String requestBody = payload.toString();
+    private Map<String, JsonNode> fetchBooksFromGraphql(Collection<String> goodreadsIds) {
+        ObjectNode variables = objectMapper.createObjectNode();
+        List<String> ids = new ArrayList<>();
+        for (String goodreadsId : goodreadsIds) {
+            try {
+                variables.put("id" + ids.size(), Integer.parseInt(goodreadsId));
+                ids.add(goodreadsId);
+            } catch (NumberFormatException e) {
+                log.error("Invalid Goodreads ID format: {}", goodreadsId);
+            }
+        }
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        log.info("GoodReads: Fetching metadata for Goodreads IDs {} in one request", ids);
+
+        try {
+            ObjectNode payload = objectMapper.createObjectNode().put("operationName", "getBookPageData");
+            payload.set("variables", variables);
+            payload.put("query", buildBooksQuery(ids.size()));
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(GRAPHQL_ENDPOINT))
                     .header("x-api-key", API_KEY)
                     .header("Content-Type", "application/json")
                     .header("user-agent", USER_AGENT)
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                    .POST(HttpRequest.BodyPublishers.ofString(payload.toString()))
                     .build();
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -256,29 +368,44 @@ public class GoodReadsParser implements BookParser, DetailedMetadataProvider {
                 String errorBody = response.body();
                 log.error("GraphQL request failed with status: {}, body: {}", response.statusCode(),
                         errorBody != null ? errorBody.substring(0, Math.min(errorBody.length(), 500)) : "null");
-                return null;
+                return Map.of();
             }
 
             JsonNode root = objectMapper.readTree(response.body());
-            JsonNode errors = root.get("errors");
-            if (errors != null && errors.isArray() && errors.size() > 0) {
-                log.error("GraphQL returned errors: {}", errors);
-                return null;
+            logGraphqlErrors(root.path("errors"), ids);
+
+            Map<String, JsonNode> books = new LinkedHashMap<>();
+            for (int i = 0; i < ids.size(); i++) {
+                JsonNode bookNode = root.path("data").path("book" + i);
+                if (!bookNode.isMissingNode() && !bookNode.isNull()) {
+                    books.put(ids.get(i), bookNode);
+                }
             }
-
-            JsonNode bookNode = root.path("data").path("getBookByLegacyId");
-
-            if (bookNode.isMissingNode() || bookNode.isNull()) {
-                return null;
-            }
-
-            return bookNode;
-        } catch (NumberFormatException e) {
-            log.error("Invalid Goodreads ID format: {}", goodreadsId);
-            return null;
+            return books;
+        } catch (RequestLimitException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
         } catch (Exception e) {
-            log.error("GraphQL request failed for ID: {}", goodreadsId, e);
-            return null;
+            log.error("GraphQL request failed for IDs: {}", ids, e);
+            return Map.of();
+        }
+    }
+
+    /** A missing book is only noted; the other books of the request are still returned. */
+    private void logGraphqlErrors(JsonNode errors, List<String> ids) {
+        for (JsonNode error : errors) {
+            String type = error.path("errorType").asString("");
+            if (type.startsWith("WAF")) {
+                throw new RequestLimitException("request limit reached (" + type + "), no details for IDs " + ids
+                        + ". Goodreads allows about six requests in five minutes");
+            }
+            if (type.equals("RESOURCE_NOT_FOUND")) {
+                log.info("GoodReads: {} of the IDs {} does not exist", error.path("path"), ids);
+            } else {
+                log.error("GraphQL returned errors: {}", error);
+            }
         }
     }
 
@@ -550,21 +677,18 @@ return;
             return Collections.emptyList();
         }
 
+        return search(searchTerm).stream()
+                .map(GoodreadsAutocompleteEntry::bookId)
+                .filter(Objects::nonNull)
+                .filter(id -> !id.isBlank())
+                .toList();
+    }
+
+    private List<GoodreadsAutocompleteEntry> search(String searchTerm) throws InterruptedException {
         try {
-            String searchUrl = generateSearchUrl(searchTerm);
-
-            List<GoodreadsAutocompleteEntry> records = fetchJson(
-                    searchUrl,
-                    AUTOCOMPLETE_RESPONSE_TYPE
-            );
-
+            List<GoodreadsAutocompleteEntry> records = fetchJson(generateSearchUrl(searchTerm), AUTOCOMPLETE_RESPONSE_TYPE);
             Thread.sleep(Duration.ofSeconds(1));
-            return records.stream()
-                    .filter(Objects::nonNull)
-                    .map(r -> r.bookId)
-                    .filter(Objects::nonNull)
-                    .filter(id -> !id.isBlank())
-                    .toList();
+            return records == null ? List.of() : records.stream().filter(Objects::nonNull).toList();
 
         } catch (InterruptedException e) {
             throw e;
@@ -590,6 +714,9 @@ return;
         log.info("GoodReads: Fetching detailed metadata for ID: {}", goodreadsId);
         try {
             return fetchAndParseBook(goodreadsId);
+        } catch (RequestLimitException e) {
+            log.warn("GoodReads: {}", e.getMessage());
+            return null;
         } catch (Exception e) {
             log.error("Error fetching detailed metadata for GoodReads ID: {}", goodreadsId, e);
             return null;
